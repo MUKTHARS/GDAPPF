@@ -76,11 +76,23 @@ func InitDB(db *sql.DB) error {
             current_booking VARCHAR(36) NULL,
             current_gd_level INT DEFAULT 1,
             is_active BOOLEAN DEFAULT TRUE,
+            level_marks JSON DEFAULT NULL,
+            level_ranks JSON DEFAULT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY  (current_booking) REFERENCES gd_sessions(id) ON DELETE SET NULL
         )`,
 
-       
+       `CREATE TABLE IF NOT EXISTS session_ready_status (
+    id VARCHAR(36) PRIMARY KEY,
+    session_id VARCHAR(36) NOT NULL,
+    student_id VARCHAR(36) NOT NULL,
+    is_ready BOOLEAN DEFAULT FALSE,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_session_student (session_id, student_id),
+    FOREIGN KEY (session_id) REFERENCES gd_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES student_users(id) ON DELETE CASCADE
+);`,
 
         // Session tables
 
@@ -360,7 +372,18 @@ WHERE id = NEW.id`,
   FOREIGN KEY (student_id) REFERENCES student_users(id),
   UNIQUE KEY (session_id, student_id, question_id)
 );`,
-
+`CREATE TABLE IF NOT EXISTS student_promotions (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL,
+    session_id VARCHAR(36) NOT NULL,
+    old_level INT NOT NULL,
+    new_level INT NOT NULL,
+    rank INT NOT NULL,
+    promoted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES student_users(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_id) REFERENCES gd_sessions(id) ON DELETE CASCADE,
+    UNIQUE KEY unique_student_session (student_id, session_id)
+);`,
 `CREATE TABLE IF NOT EXISTS survey_completion (
     session_id VARCHAR(36) NOT NULL,
     student_id VARCHAR(36) NOT NULL,
@@ -481,4 +504,3 @@ if err != nil {
 
     return nil
 }
-

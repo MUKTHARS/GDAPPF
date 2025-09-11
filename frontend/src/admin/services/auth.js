@@ -50,4 +50,3 @@ export default {
     return await AsyncStorage.getItem('token');
   }
 };
-

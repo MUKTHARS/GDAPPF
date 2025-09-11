@@ -67,4 +67,3 @@ func AdminLogin(w http.ResponseWriter, r *http.Request) {
 		"token_type": "Bearer",
 	})
 }
-

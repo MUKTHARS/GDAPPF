@@ -37,6 +37,168 @@ type SurveyResponse struct {
 	Rankings map[int]string `json:"rankings"`
 }
 
+type ReadyStatus struct {
+    StudentID string `json:"student_id"`
+    IsReady   bool   `json:"is_ready"`
+    Timestamp string `json:"timestamp"`
+}
+
+func UpdateReadyStatus(w http.ResponseWriter, r *http.Request) {
+    studentID := r.Context().Value("studentID").(string)
+    
+    var req struct {
+        SessionID string `json:"session_id"`
+        IsReady   bool   `json:"is_ready"`
+    }
+    
+    if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+        w.WriteHeader(http.StatusBadRequest)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request format"})
+        return
+    }
+    
+    // Verify student is part of this session
+    var isParticipant bool
+    err := database.GetDB().QueryRow(`
+        SELECT EXISTS(
+            SELECT 1 FROM session_participants 
+            WHERE session_id = ? AND student_id = ? AND is_dummy = FALSE
+        )`, req.SessionID, studentID).Scan(&isParticipant)
+    
+    if err != nil || !isParticipant {
+        w.WriteHeader(http.StatusForbidden)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Not authorized for this session"})
+        return
+    }
+    
+    // Update or insert ready status
+    _, err = database.GetDB().Exec(`
+        INSERT INTO session_ready_status (id, session_id, student_id, is_ready, updated_at)
+        VALUES (UUID(), ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE is_ready = VALUES(is_ready), updated_at = NOW()`,
+        req.SessionID, studentID, req.IsReady)
+    
+    if err != nil {
+        log.Printf("Error updating ready status: %v", err)
+        w.WriteHeader(http.StatusInternalServerError)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Failed to update ready status"})
+        return
+    }
+    
+    log.Printf("Updated ready status for student %s in session %s to %t", studentID, req.SessionID, req.IsReady)
+    
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(map[string]string{"status": "updated"})
+}
+
+func CheckAllReady(w http.ResponseWriter, r *http.Request) {
+    sessionID := r.URL.Query().Get("session_id")
+    if sessionID == "" {
+        w.WriteHeader(http.StatusBadRequest)
+        json.NewEncoder(w).Encode(map[string]string{"error": "session_id is required"})
+        return
+    }
+    
+    // Get total participants for THIS session (non-dummy)
+    var totalParticipants int
+    err := database.GetDB().QueryRow(`
+        SELECT COUNT(DISTINCT student_id)
+        FROM session_participants 
+        WHERE session_id = ? AND is_dummy = FALSE`, sessionID).Scan(&totalParticipants)
+    
+    if err != nil {
+        log.Printf("Error getting total participants: %v", err)
+        w.WriteHeader(http.StatusInternalServerError)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
+        return
+    }
+    
+    // Get ready participants for THIS session
+    var readyParticipants int
+    err = database.GetDB().QueryRow(`
+        SELECT COUNT(DISTINCT srs.student_id)
+        FROM session_ready_status srs
+        JOIN session_participants sp ON srs.session_id = sp.session_id AND srs.student_id = sp.student_id
+        WHERE srs.session_id = ? AND srs.is_ready = TRUE AND sp.is_dummy = FALSE`, sessionID).Scan(&readyParticipants)
+    
+    if err != nil {
+        log.Printf("Error getting ready participants: %v", err)
+        w.WriteHeader(http.StatusInternalServerError)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
+        return
+    }
+    
+    log.Printf("CheckAllReady - Session: %s, Ready: %d, Total: %d", sessionID, readyParticipants, totalParticipants)
+    
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(map[string]interface{}{
+        "all_ready":          readyParticipants >= totalParticipants && totalParticipants > 0,
+        "ready_count":        readyParticipants,
+        "total_participants": totalParticipants,
+    })
+}
+
+
+func GetReadyStatus(w http.ResponseWriter, r *http.Request) {
+    sessionID := r.URL.Query().Get("session_id")
+    if sessionID == "" {
+        w.WriteHeader(http.StatusBadRequest)
+        json.NewEncoder(w).Encode(map[string]string{"error": "session_id is required"})
+        return
+    }
+    
+    studentID := r.Context().Value("studentID").(string)
+    
+    // Verify student is part of this session
+    var isParticipant bool
+    err := database.GetDB().QueryRow(`
+        SELECT EXISTS(
+            SELECT 1 FROM session_participants 
+            WHERE session_id = ? AND student_id = ? AND is_dummy = FALSE
+        )`, sessionID, studentID).Scan(&isParticipant)
+    
+    if err != nil || !isParticipant {
+        w.WriteHeader(http.StatusForbidden)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Not authorized for this session"})
+        return
+    }
+    
+    // Get all ready statuses for this session
+    rows, err := database.GetDB().Query(`
+        SELECT srs.student_id, su.full_name, srs.is_ready, srs.updated_at
+        FROM session_ready_status srs
+        JOIN student_users su ON srs.student_id = su.id
+        WHERE srs.session_id = ?
+        ORDER BY srs.updated_at DESC`, sessionID)
+    
+    if err != nil {
+        log.Printf("Error getting ready status: %v", err)
+        w.WriteHeader(http.StatusInternalServerError)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Failed to get ready status"})
+        return
+    }
+    defer rows.Close()
+    
+    var readyStatuses []ReadyStatus
+    for rows.Next() {
+        var status ReadyStatus
+        var name string
+        var timestamp sql.NullString
+        if err := rows.Scan(&status.StudentID, &name, &status.IsReady, &timestamp); err != nil {
+            continue
+        }
+        status.Timestamp = timestamp.String
+        readyStatuses = append(readyStatuses, status)
+    }
+    
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(map[string]interface{}{
+        "ready_statuses": readyStatuses,
+        "total_ready":    len(readyStatuses),
+    })
+}
+
+
 func GetSessionDetails(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	sessionID := r.URL.Query().Get("session_id")
@@ -123,11 +285,11 @@ func GetSessionDetails(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(agendaJSON, &agenda); err != nil {
 			log.Printf("Error parsing agenda JSON: %v", err)
 			// Use defaults if parsing fails
-		} else {
-			// Ensure values are in minutes (not seconds)
-			if agenda.Discussion > 5 { // If somehow seconds got stored
-				agenda.Discussion = agenda.Discussion / 5
-			}
+		// } else {
+		// 	// Ensure values are in minutes (not seconds)
+		// 	if agenda.Discussion > 5 { // If somehow seconds got stored
+		// 		agenda.Discussion = agenda.Discussion / 5
+		// 	}
 		}
 	}
 
@@ -1118,12 +1280,15 @@ func GetResults(w http.ResponseWriter, r *http.Request) {
                 log.Printf("Warning: Could not calculate penalties: %v", err)
             }
             
-            // NEW: Update student levels after penalties are calculated
             if err := updateStudentLevel(sessionID); err != nil {
                 log.Printf("Warning: Could not update student levels: %v", err)
             }
             if err := clearCompletedBookings(sessionID); err != nil {
                 log.Printf("Warning: Could not clear completed bookings: %v", err)
+            }
+
+            if err := clearSessionReadyStatus(sessionID); err != nil {
+                log.Printf("Warning: Could not clear session ready status: %v", err)
             }
         }
     }
@@ -1193,23 +1358,17 @@ func GetResults(w http.ResponseWriter, r *http.Request) {
         }{}
     }
 
-    // FIXED: Get scores and penalties - ensure we're penalizing the RESPONDER, not the STUDENT
-    rows, err = database.GetDB().Query(`
+     rows, err = database.GetDB().Query(`
         SELECT 
-            -- Get the RESPONDER_ID (the one who gave the rating) for penalties
             responder_id, 
             SUM(score) as total_score,
-            -- Bias penalties (deviation >= 2.0) - penalize the RESPONDER
             SUM(CASE WHEN deviation >= 2.0 THEN penalty_points ELSE 0 END) as bias_penalty,
-            -- Incomplete ranking penalties (for missing ranks) - penalize the RESPONDER
             SUM(CASE WHEN deviation < 2.0 AND penalty_points > 0 THEN penalty_points ELSE 0 END) as incomplete_penalty,
-            -- Count bias-related penalties for the RESPONDER
             COUNT(CASE WHEN deviation >= 2.0 AND is_biased THEN 1 END) as biased_questions,
-            -- Count incomplete ranking penalties for the RESPONDER
             COUNT(CASE WHEN deviation < 2.0 AND penalty_points > 0 THEN 1 END) as incomplete_questions
         FROM survey_results 
-        WHERE session_id = ? AND is_current_session = 1
-        GROUP BY responder_id`, sessionID)
+        WHERE session_id = ?  -- REMOVED: AND is_current_session = 1
+        GROUP BY responder_id`, sessionID)  // ← Only this session
     
     if err != nil {
         log.Printf("Error getting survey responses: %v", err)
@@ -1243,7 +1402,7 @@ func GetResults(w http.ResponseWriter, r *http.Request) {
     rows, err = database.GetDB().Query(`
         SELECT student_id, COUNT(*) as first_places
         FROM survey_results 
-        WHERE session_id = ? AND ranks = 1 AND is_current_session = 1
+        WHERE session_id = ? AND ranks = 1  -- REMOVED: AND is_current_session = 1
         GROUP BY student_id`, sessionID)
     
     if err != nil {
@@ -1329,6 +1488,7 @@ func GetResults(w http.ResponseWriter, r *http.Request) {
     })
 }
 
+
 func updateStudentLevel(sessionID string) error {
     tx, err := database.GetDB().Begin()
     if err != nil {
@@ -1398,6 +1558,12 @@ func updateStudentLevel(sessionID string) error {
                     continue
                 }
                 
+                // Track the promotion
+                err = trackStudentPromotion(sessionID, result.StudentID, i+1, result.CurrentLevel)
+                if err != nil {
+                    log.Printf("Error tracking promotion for student %s: %v", result.StudentID, err)
+                }
+                
                 log.Printf("Promoted student %s from level %d to %d (rank %d)", 
                     result.StudentID, result.CurrentLevel, newLevel, i+1)
                 promotedCount++
@@ -1408,75 +1574,17 @@ func updateStudentLevel(sessionID string) error {
     return tx.Commit()
 }
 
-
-// func updateStudentLevel(sessionID string) error {
-//     tx, err := database.GetDB().Begin()
-//     if err != nil {
-//         return fmt.Errorf("failed to begin transaction: %v", err)
-//     }
-//     defer tx.Rollback()
-
-//     // Get all participants with their current levels and final scores
-//     rows, err := tx.Query(`
-//         SELECT 
-//             sr.student_id,
-//             su.current_gd_level,
-//             SUM(sr.weighted_score - sr.penalty_points) as final_score
-//         FROM survey_results sr
-//         JOIN student_users su ON sr.student_id = su.id
-//         WHERE sr.session_id = ? AND sr.is_completed = 1
-//         GROUP BY sr.student_id, su.current_gd_level
-//         ORDER BY final_score DESC`,
-//         sessionID)
+func trackStudentPromotion(sessionID, studentID string, rank int, oldLevel int) error {
+    _, err := database.GetDB().Exec(`
+        INSERT INTO student_promotions 
+        (id, student_id, session_id, old_level, new_level, rank, promoted_at)
+        VALUES (UUID(), ?, ?, ?, LEAST(?, 5), ?, NOW())
+        ON DUPLICATE KEY UPDATE new_level = VALUES(new_level), rank = VALUES(rank)
+    `, studentID, sessionID, oldLevel, oldLevel+1, rank)
     
-//     if err != nil {
-//         return fmt.Errorf("error getting student scores: %v", err)
-//     }
-//     defer rows.Close()
+    return err
+}
 
-//     type StudentResult struct {
-//         StudentID string
-//         CurrentLevel int
-//         FinalScore float64
-//     }
-    
-//     var results []StudentResult
-//     for rows.Next() {
-//         var result StudentResult
-//         if err := rows.Scan(&result.StudentID, &result.CurrentLevel, &result.FinalScore); err != nil {
-//             continue
-//         }
-//         results = append(results, result)
-//     }
-
-//     // Only promote top 3 students who are NOT already at max level (5)
-//     promotedCount := 0
-//     for _, result := range results {
-//         if promotedCount >= 3 {
-//             break // Only promote top 3
-//         }
-        
-//         // Check if student is eligible for promotion (not at max level)
-//         if result.CurrentLevel < 5 {
-//             _, err := tx.Exec(`
-//                 UPDATE student_users 
-//                 SET current_gd_level = current_gd_level + 1 
-//                 WHERE id = ? AND current_gd_level < 5`,
-//                 result.StudentID)
-            
-//             if err != nil {
-//                 log.Printf("Error updating level for student %s: %v", result.StudentID, err)
-//                 continue
-//             }
-            
-//             log.Printf("Promoted student %s from level %d to %d", 
-//                 result.StudentID, result.CurrentLevel, result.CurrentLevel+1)
-//             promotedCount++
-//         }
-//     }
-
-//     return tx.Commit()
-// }
 
 func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
     studentID := r.Context().Value("studentID").(string)
@@ -1488,10 +1596,10 @@ func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // Get student's current level BEFORE any updates
-    var oldLevel int
+    // Get student's current level
+    var currentLevel int
     err := database.GetDB().QueryRow(`
-        SELECT current_gd_level FROM student_users WHERE id = ?`, studentID).Scan(&oldLevel)
+        SELECT current_gd_level FROM student_users WHERE id = ?`, studentID).Scan(&currentLevel)
     
     if err != nil {
         w.WriteHeader(http.StatusInternalServerError)
@@ -1513,20 +1621,16 @@ func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
         WHERE student_id = ?`,
         sessionID, studentID).Scan(&rank)
 
-    if err != nil && err != sql.ErrNoRows {
-        w.WriteHeader(http.StatusInternalServerError)
-        json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
-        return
-    }
-
     promoted := false
+    var newLevel int = currentLevel
+    
     // Only promote if in top 3 AND not already at max level
-    if rank <= 3 && rank > 0 && oldLevel < 5 {
-        // Calculate new level (only +1, not based on rank)
-        newLevel := oldLevel + 1
+    if err == nil && rank <= 3 && rank > 0 && currentLevel < 5 {
+        newLevel = currentLevel + 1
         if newLevel > 5 {
             newLevel = 5
         }
+        promoted = true
         
         // Update level in database
         result, err := database.GetDB().Exec(`
@@ -1536,36 +1640,23 @@ func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
             newLevel, studentID)
         
         if err != nil {
-            w.WriteHeader(http.StatusInternalServerError)
-            json.NewEncoder(w).Encode(map[string]string{"error": "Failed to update level"})
-            return
+            log.Printf("Failed to update level for student %s: %v", studentID, err)
+            promoted = false
+            newLevel = currentLevel
+        } else {
+            rowsAffected, _ := result.RowsAffected()
+            promoted = rowsAffected > 0
+            if !promoted {
+                newLevel = currentLevel
+            }
         }
-        
-        rowsAffected, _ := result.RowsAffected()
-        promoted = rowsAffected > 0
-        
-        if promoted {
-            log.Printf("Student %s promoted from level %d to %d (rank %d)", 
-                studentID, oldLevel, newLevel, rank)
-        }
-    }
-
-    // Get updated level from database (not from frontend)
-    var currentLevel int
-    err = database.GetDB().QueryRow(`
-        SELECT current_gd_level FROM student_users WHERE id = ?`, studentID).Scan(&currentLevel)
-    
-    if err != nil {
-        w.WriteHeader(http.StatusInternalServerError)
-        json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
-        return
     }
 
     w.Header().Set("Content-Type", "application/json")
     json.NewEncoder(w).Encode(map[string]interface{}{
         "promoted":      promoted,
-        "old_level":     oldLevel,
-        "new_level":     currentLevel, // Use the actual current level from DB
+        "old_level":     currentLevel,
+        "new_level":     newLevel,
         "rank":          rank,
         "session_id":    sessionID,
         "student_id":    studentID,
@@ -1687,14 +1778,17 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if student already has ANY active booking (not just pending)
+	// MODIFIED: Check if student already has an active booking for THIS SPECIFIC LEVEL
 	var activeBookingCount int
 	err = tx.QueryRow(`
         SELECT COUNT(*) 
         FROM session_participants sp
         JOIN gd_sessions s ON sp.session_id = s.id
-        WHERE sp.student_id = ? AND s.status IN ('pending', 'active', 'lobby')`,
-		studentID).Scan(&activeBookingCount)
+        JOIN venues v ON s.venue_id = v.id
+        WHERE sp.student_id = ? 
+          AND s.status IN ('pending', 'active', 'lobby')
+          AND v.level = ?`, // Only check for bookings at the same level
+		studentID, venueLevel).Scan(&activeBookingCount)
 
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -1705,7 +1799,7 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 	if activeBookingCount > 0 {
 		w.WriteHeader(http.StatusForbidden)
 		json.NewEncoder(w).Encode(map[string]string{
-			"error": "You already have an active booking. Complete or cancel it before booking another venue",
+			"error": fmt.Sprintf("You already have an active booking for Level %d. Complete or cancel it before booking another venue at this level", venueLevel),
 		})
 		return
 	}
@@ -2044,16 +2138,12 @@ func GetSessionParticipants(w http.ResponseWriter, r *http.Request) {
 	_, err := database.GetDB().Exec(`
         DELETE FROM session_phase_tracking 
         WHERE session_id = ? 
-        AND start_time < DATE_SUB(NOW(), INTERVAL 1 HOUR)`,
+        AND start_time < DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
 		sessionID)
 	if err != nil {
 		log.Printf("Error cleaning up stale phase tracking: %v", err)
 	}
 
-	// Get current active participants who:
-	// 1. Are booked for this session
-	// 2. Have scanned QR (have phase tracking)
-	// 3. Have active phase tracking within last 5 minutes
 	rows, err := database.GetDB().Query(`
         SELECT DISTINCT su.id, su.full_name, su.department, 
                COALESCE(su.photo_url, '') as profileImage 
@@ -2064,7 +2154,7 @@ func GetSessionParticipants(w http.ResponseWriter, r *http.Request) {
         WHERE sp.session_id = ? 
           AND sp.is_dummy = FALSE
           AND su.is_active = TRUE
-          AND spt.start_time > DATE_SUB(NOW(), INTERVAL 5 MINUTE)
+          AND spt.start_time > DATE_SUB(NOW(), INTERVAL 12 HOUR)
         ORDER BY su.full_name`,
 		sessionID)
 
@@ -2134,7 +2224,7 @@ func CheckSurveyCompletion(w http.ResponseWriter, r *http.Request) {
                                       AND sp.student_id = spt.student_id
         WHERE sp.session_id = ? 
           AND sp.is_dummy = FALSE
-          AND spt.start_time > DATE_SUB(NOW(), INTERVAL 1 HOUR)`,
+          AND spt.start_time > DATE_SUB(NOW(), INTERVAL 12 HOUR)`,
 		sessionID).Scan(&totalParticipants)
 
 	if err != nil {
@@ -2198,4 +2288,26 @@ func MarkSurveyCompleted(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "success"})
+}
+
+
+func clearSessionReadyStatus(sessionID string) error {
+    tx, err := database.GetDB().Begin()
+    if err != nil {
+        return fmt.Errorf("failed to begin transaction: %v", err)
+    }
+    defer tx.Rollback()
+
+    // Delete all ready status entries for this session
+    _, err = tx.Exec(`
+        DELETE FROM session_ready_status 
+        WHERE session_id = ?`, sessionID)
+    
+    if err != nil {
+        return fmt.Errorf("error clearing session ready status: %v", err)
+    }
+
+    log.Printf("Cleared session_ready_status for session %s", sessionID)
+    
+    return tx.Commit()
 }

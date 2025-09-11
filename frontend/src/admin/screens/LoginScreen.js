@@ -65,7 +65,7 @@ export default function LoginScreen({ navigation, onLoginSuccess, onCancel }) {
           </TouchableOpacity>
           <TouchableOpacity 
             style={styles.cancelButton} 
-            onPress={onCancel}
+            onPress={() => navigation.navigate('SessionBooking')}
             disabled={isLoading}
           >
             <Text style={styles.cancelButtonText}>Cancel</Text>

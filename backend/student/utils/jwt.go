@@ -84,4 +84,3 @@ func init() {
     log.Printf("JWT secret initialized (length: %d)", len(secret))
 }
 
-

@@ -4,8 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import auth from './auth';
 const api = axios.create({
   baseURL: Platform.OS === 'android' 
-    ? 'http://10.10.67.249:8080' 
-    : 'http://localhost:8080',
+      ? 'https://learnathon.bitsathy.ac.in/api/gd' 
+    : 'https://learnathon.bitsathy.ac.in/api/gd',
 });
 
 api.interceptors.request.use(async (config) => {
@@ -47,8 +47,10 @@ api.interceptors.response.use(response => {
   return response;
 }, error => {
   // Skip logging for certain errors
-  if (error.response?.status !== 500 || 
-      !error.config.url.includes('/student/survey/')) {
+  const url = error.config?.url || '';
+  const isReadyStatusError = url.includes('/student/session/ready') && error.response?.status === 500;
+  
+  if (!isReadyStatusError) {
     console.error('API Error:', {
       message: error.message,
       response: error.response?.data,
@@ -56,7 +58,16 @@ api.interceptors.response.use(response => {
     });
   }
 
-  // For 500 errors on survey endpoints, return a default response
+  // For 500 errors on ready status endpoint, return a default response
+  if (isReadyStatusError) {
+    return Promise.resolve({
+      data: {
+        status: 'success'
+      }
+    });
+  }
+  
+  // For other 500 errors on survey endpoints, return default response
   if (error.response?.status === 500 && 
       error.config.url.includes('/student/survey/')) {
     return Promise.resolve({
@@ -67,14 +78,14 @@ api.interceptors.response.use(response => {
       }
     });
   }
+  
   if (error.response?.status === 401) {
     // Handle unauthorized requests
     console.log('Unauthorized request - redirecting to login');
-    // You might want to add navigation to login screen here
     return Promise.reject(error);
   }
   
-  // For survey endpoints, return default values
+  // For other survey endpoints, return default values
   if (error.config?.url.includes('/student/survey/')) {
     return Promise.resolve({ 
       data: {
@@ -84,6 +95,7 @@ api.interceptors.response.use(response => {
       }
     });
   }
+  
   return Promise.reject(error);
 });
 
@@ -189,6 +201,81 @@ api.student = {
     console.error('Participants API error:', error);
     return { data: [] };
   }),
+
+checkLevelProgression: (sessionId) => {
+  return api.get('/student/level-progression', {
+    params: { session_id: sessionId },
+    validateStatus: function (status) {
+      return true; // Accept all status codes
+    },
+    transformResponse: [
+      function (data) {
+        try {
+          if (!data || typeof data !== 'string' || data.trim().startsWith('<!DOCTYPE') || data.trim().startsWith('<html')) {
+            console.log('Received HTML response instead of JSON for level progression');
+            return {
+              promoted: false,
+              old_level: 1,
+              new_level: 1,
+              rank: 0,
+              session_id: sessionId,
+              student_id: ''
+            };
+          }
+          
+          const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+          
+          return {
+            promoted: parsed.promoted || false,
+            old_level: parsed.old_level || 1,
+            new_level: parsed.new_level || 1,
+            rank: parsed.rank || 0,
+            session_id: parsed.session_id || sessionId,
+            student_id: parsed.student_id || ''
+          };
+        } catch (e) {
+          console.error('Level progression parsing error:', e);
+          return {
+            promoted: false,
+            old_level: 1,
+            new_level: 1,
+            rank: 0,
+            session_id: sessionId,
+            student_id: ''
+          };
+        }
+      }
+    ]
+  }).then(response => {
+    if (response.status >= 400) {
+      console.log(`Level progression API returned status ${response.status}`);
+      return {
+        data: {
+          promoted: false,
+          old_level: 1,
+          new_level: 1,
+          rank: 0,
+          session_id: sessionId,
+          student_id: ''
+        }
+      };
+    }
+    return response;
+  }).catch(error => {
+    console.error('Level progression API error:', error);
+    return {
+      data: {
+        promoted: false,
+        old_level: 1,
+        new_level: 1,
+        rank: 0,
+        session_id: sessionId,
+        student_id: ''
+      }
+    };
+  });
+},
+
  getUserBookings: () => {
         return api.get('/student/bookings/my', {
             validateStatus: function (status) {
@@ -262,15 +349,33 @@ checkSurveyCompletion: (sessionId) => api.get('/student/survey/completion', {
     ]
 }),
 
+getSessionHistory: () => api.get('/student/session-history', {
+    validateStatus: function (status) {
+        return status < 500;
+    },
+    transformResponse: [
+        function (data) {
+            try {
+                const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+                return parsed.sessions || [];
+            } catch (e) {
+                console.error('Session history parsing error:', e);
+                return [];
+            }
+        }
+    ]
+}).catch(error => {
+    console.error('Session history API error:', error);
+    return { data: [] };
+}),
 
-submitSurvey: (data, isFinal = false) => {
-    console.log('[API] Submitting survey with data:', JSON.stringify(data, null, 2));
+ submitSurvey: (data, isFinal = false) => {
+    console.log('[API] Submitting survey for session:', data.sessionId);
     return api.post('/student/survey', {
         session_id: data.sessionId,
         responses: Object.keys(data.responses).reduce((acc, questionKey) => {
             const questionNum = parseInt(questionKey);
             const rankings = data.responses[questionKey];
-            console.log(`[API] Processing question ${questionNum} with rankings:`, rankings);
             
             const formattedRankings = {};
             Object.keys(rankings).forEach(rank => {
@@ -289,104 +394,39 @@ submitSurvey: (data, isFinal = false) => {
         is_final: isFinal
     }, {
         validateStatus: function (status) {
-            console.log('[API] Received status:', status);
-            // Allow all status codes including 500
-            return true;
-        },
-        transformResponse: [
-            function (data) {
-                console.log('[API] Raw response data:', data);
-                try {
-                    const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-                    console.log('[API] Parsed response:', parsed);
-                    return parsed;
-                } catch (e) {
-                    console.error('[API] Response parsing error:', e);
-                    return { error: 'Invalid server response' };
-                }
-            }
-        ]
-    }).catch(error => {
-        console.error('[API] Survey submission error:', {
-            message: error.message,
-            config: error.config,
-            response: error.response?.data
-        });
-        
-        // For 500 errors, return a success response to allow the flow to continue
-        if (error.response?.status === 500) {
-            return { 
-                data: { 
-                    status: 'success',
-                    completed: false,
-                    questions_answered: Object.keys(data.responses).length,
-                    total_questions: Object.keys(data.responses).length
-                }
-            };
+            return true; // Allow all status codes
         }
-        
-        throw error;
     });
-},
-
+  },
   
-getResults: (sessionId) => {
-  return api.get('/student/results', { 
-    params: { session_id: sessionId },
-    validateStatus: function (status) {
-      // Allow all status codes including 500
-      return true;
-    },
-    transformResponse: [
-      function (data) {
-        try {
-          // Handle empty responses
-          if (!data) {
-            return { results: [] };
-          }
-          
-          // Handle non-JSON responses
-          if (typeof data === 'string') {
-            try {
-              return JSON.parse(data);
-            } catch (e) {
-              return { 
-                error: data,
-                results: [] 
-              };
-            }
-          }
-          
-          // Handle proper JSON responses
-          const parsed = typeof data === 'object' ? data : JSON.parse(data);
-          return {
-            ...parsed,
-            results: parsed.results || []
-          };
-        } catch (e) {
-          console.error('Results response parsing error:', e);
-          return { results: [] };
-        }
+  getResults: (sessionId) => {
+    console.log('[API] Getting results for session:', sessionId);
+    return api.get('/student/results', { 
+      params: { session_id: sessionId },
+      validateStatus: function (status) {
+        return true; // Allow all status codes
       }
-    ]
-  }).catch(error => {
-    console.error('Results API error:', error);
-    // Return empty results on error
-    return { 
-      data: { 
-        results: [],
-        session_id: sessionId
-      } 
-    };
-  });
-},
+    });
+  },
 
 
-submitFeedback: (sessionId, rating, comments) => api.post('/student/feedback', {
+submitFeedback: (sessionId, rating, comments) => {
+  return api.post('/student/feedback', {
     session_id: sessionId,
     rating: rating,
     comments: comments
-}),
+  }).then(response => {
+    // Add navigation after successful feedback submission
+    if (response.status === 200 || response.data.status === 'success') {
+      // Use a small timeout to ensure the response is processed first
+      setTimeout(() => {
+        // Navigate to home screen
+        navigation.navigate('SessionBooking'); // Or whatever your home screen route is called
+      }, 100);
+    }
+    return response;
+  });
+},
 getFeedback: (sessionId) => api.get('/student/feedback/get', {
     params: { session_id: sessionId },
     validateStatus: function (status) {
@@ -508,12 +548,20 @@ getSessionTopic: (level) => api.get('/student/topic', {
     function (data) {
       try {
         const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-        return parsed;
+        
+        // Ensure we always return an object with the expected structure
+        return {
+          topic_text: parsed.topic_text || "Discuss the impact of technology on modern education",
+          prep_materials: parsed.prep_materials || {},
+          level: parsed.level || level, // Use the passed level parameter as fallback
+          ...parsed // Include any other properties that might exist
+        };
       } catch (e) {
         console.error('Topic response parsing error:', e);
         return {
           topic_text: "Discuss the impact of technology on modern education",
-          prep_materials: {}
+          prep_materials: {},
+          level: level // Use the passed level parameter
         };
       }
     }
@@ -523,11 +571,11 @@ getSessionTopic: (level) => api.get('/student/topic', {
   return {
     data: {
       topic_text: "Discuss the impact of technology on modern education",
-      prep_materials: {}
+      prep_materials: {},
+      level: level // Use the passed level parameter
     }
   };
 }),
-
 
 getSessionRules: (sessionId) => api.get('/student/session/rules', { 
     params: { session_id: sessionId },
@@ -570,13 +618,18 @@ getSessionRules: (sessionId) => api.get('/student/session/rules', {
     };
 }),
 
-
- checkLevelProgression: (sessionId) => api.get('/student/level/check', {
-        params: { session_id: sessionId },
-        validateStatus: function (status) {
-            return status < 500;
-        }
-    }),
+updateReadyStatus: (sessionId, isReady) => api.post('/student/session/ready', {
+    session_id: sessionId,
+    is_ready: isReady
+  }),
+  
+  getReadyStatus: (sessionId) => api.get('/student/session/ready-status', {
+    params: { session_id: sessionId }
+  }),
+  
+  checkAllReady: (sessionId) => api.get('/student/session/check-all-ready', {
+    params: { session_id: sessionId }
+  }),
   };
 
   

@@ -6,134 +6,8 @@ import auth from '../services/auth';
 import LinearGradient from 'react-native-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import HamburgerHeader from '../components/HamburgerHeader';
+import MemberCard from '../components/MemberCard';
 
-const MemberCard = ({ member, onSelect, selections, currentRankings }) => {
-  const getRankForMember = () => {
-    for (const [rank, memberId] of Object.entries(currentRankings)) {
-      if (memberId === member.id) {
-        return parseInt(rank);
-      }
-    }
-    return null;
-  };
-
-  const currentRank = getRankForMember();
-  const isSelected = currentRank !== null;
-
-  const getRankColor = (rank) => {
-    switch(rank) {
-      case 1: return ['#FFD700', '#FFA000']; // Gold gradient
-      case 2: return ['#E0E0E0', '#BDBDBD']; // Silver gradient
-      case 3: return ['#CD7F32', '#A0522D']; // Bronze gradient
-      default: return ['#4F46E5', '#7C3AED'];
-    }
-  };
-
-  const getRankLabel = (rank) => {
-    switch(rank) {
-      case 1: return '🥇 1st Place';
-      case 2: return '🥈 2nd Place'; 
-      case 3: return '🥉 3rd Place';
-      default: return `Rank ${rank}`;
-    }
-  };
-
-  return (
-    <View style={styles.memberCardContainer}>
-      <View style={[styles.memberCard, isSelected && styles.selectedCard]}>
-        {/* Member Info Section */}
-        <View style={styles.memberInfoContainer}>
-          <View style={styles.profileImageContainer}>
-            {member.profileImage ? (
-              <Image
-                source={{ uri: member.profileImage }}
-                style={styles.profileImage}
-                onError={(e) => console.log('Image load error:', e.nativeEvent.error)}
-              />
-            ) : (
-              <LinearGradient
-                colors={['#4F46E5', '#7C3AED']}
-                style={styles.profileImageGradient}
-              >
-                <Icon name="person" size={20} color="#fff" />
-              </LinearGradient>
-            )}
-          </View>
-          <View style={styles.memberInfo}>
-            <Text style={styles.memberName}>{member.name}</Text>
-            <Text style={styles.memberEmail}>{member.email}</Text>
-            {member.department && (
-              <View style={styles.departmentContainer}>
-                <Icon name="domain" size={12} color="#64748B" />
-                <Text style={styles.memberDepartment}>{member.department}</Text>
-              </View>
-            )}
-          </View>
-        </View>
-        
-        {/* Selection Status */}
-        {isSelected ? (
-          <View style={styles.selectedRankContainer}>
-            <LinearGradient
-              colors={getRankColor(currentRank)}
-              style={styles.rankBadge}
-            >
-              <Text style={styles.rankBadgeText}>{getRankLabel(currentRank)}</Text>
-            </LinearGradient>
-            <TouchableOpacity
-              style={styles.removeButtonContainer}
-              onPress={() => onSelect(currentRank, null)}
-            >
-              <LinearGradient
-                colors={['#EF4444', '#DC2626']}
-                style={styles.removeButton}
-              >
-                <Icon name="close" size={16} color="#fff" />
-                <Text style={styles.removeButtonText}>Remove</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.rankingButtons}>
-            {[1, 2, 3].map(rank => {
-              const isRankTaken = Object.values(currentRankings).includes(member.id) || currentRankings[rank];
-              return (
-                <TouchableOpacity
-                  key={rank}
-                  style={styles.rankButtonContainer}
-                  onPress={() => !isRankTaken && onSelect(rank, member.id)}
-                  disabled={!!isRankTaken}
-                  activeOpacity={0.8}
-                >
-                  <LinearGradient
-                    colors={isRankTaken 
-                      ? ['#6B7280', '#4B5563'] 
-                      : getRankColor(rank)}
-                    style={[styles.rankButton, isRankTaken && styles.disabledRankButton]}
-                  >
-                    <Text style={[styles.rankButtonEmoji, isRankTaken && styles.disabledText]}>
-                      {rank === 1 && '🥇'}
-                      {rank === 2 && '🥈'}
-                      {rank === 3 && '🥉'}
-                    </Text>
-                    <Text style={[styles.rankButtonLabel, isRankTaken && styles.disabledText]}>
-                      {rank === 1 ? '1st' : rank === 2 ? '2nd' : '3rd'}
-                    </Text>
-                  </LinearGradient>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-
-        {/* Selection Glow Effect */}
-        {isSelected && (
-          <View style={styles.selectionGlow} />
-        )}
-      </View>
-    </View>
-  );
-};
 
 const seededShuffle = (array, seed) => {
   const shuffled = [...array];
@@ -155,7 +29,7 @@ export default function SurveyScreen({ navigation, route }) {
   const [allQuestions, setAllQuestions] = useState([]);
   const [shuffledQuestions, setShuffledQuestions] = useState([]);
   const [questions, setQuestions] = useState([]);
-  
+   const [timerCompleted, setTimerCompleted] = useState(false);
   const [confirmedQuestions, setConfirmedQuestions] = useState([]);
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selections, setSelections] = useState({});
@@ -283,14 +157,14 @@ useEffect(() => {
   fetchQuestions();
 }, [sessionId, userSeed]);
 
-  useEffect(() => {
+ useEffect(() => {
     let timerInterval;
-    let timeoutCheckInterval;
     
     const startTimer = async () => {
         try {
             setIsTimedOut(false);
             setTimeRemaining(30);
+            setTimerCompleted(false); // Reset timer completion state
             
             await api.student.startQuestionTimer(sessionId, currentQuestion + 1);
             
@@ -299,27 +173,13 @@ useEffect(() => {
                     if (prev <= 1) {
                         clearInterval(timerInterval);
                         setIsTimedOut(true);
-                        handleTimeout();
+                        setTimerCompleted(true); // Mark timer as completed
+                        // handleTimeout();
                         return 0;
                     }
                     return prev - 1;
                 });
             }, 1000);
-            
-            timeoutCheckInterval = setInterval(async () => {
-                try {
-                    const response = await api.student.checkQuestionTimeout(
-                        sessionId, 
-                        currentQuestion + 1
-                    );
-                    
-                    if (response.data?.is_timed_out && !penalties[currentQuestion]) {
-                        handleTimeout();
-                    }
-                } catch (err) {
-                    console.log('Timeout check error:', err);
-                }
-            }, 5000);
             
         } catch (err) {
             console.log('Timer setup error:', err);
@@ -328,7 +188,8 @@ useEffect(() => {
                     if (prev <= 1) {
                         clearInterval(timerInterval);
                         setIsTimedOut(true);
-                        handleTimeout();
+                        setTimerCompleted(true); // Mark timer as completed
+                        // handleTimeout();
                         return 0;
                     }
                     return prev - 1;
@@ -337,34 +198,34 @@ useEffect(() => {
         }
     };
     
-    const handleTimeout = async () => {
-        if (!penalties[currentQuestion]) {
-            try {
-                const authData = await auth.getAuthData();
-                await api.student.applyQuestionPenalty(
-                    sessionId,
-                    currentQuestion + 1,
-                    authData.userId
-                );
-                setPenalties(prev => ({
-                    ...prev,
-                    [currentQuestion]: true
-                }));
-                Alert.alert(
-                    "Time's Up!", 
-                    "You've been penalized 0.5 points for not completing this question in time"
-                );
-            } catch (err) {
-                console.log('Penalty application error:', err);
-            }
-        }
-    };
+    // const handleTimeout = async () => {
+    //     if (!penalties[currentQuestion]) {
+    //         try {
+    //             const authData = await auth.getAuthData();
+    //             await api.student.applyQuestionPenalty(
+    //                 sessionId,
+    //                 currentQuestion + 1,
+    //                 authData.userId
+    //             );
+    //             setPenalties(prev => ({
+    //                 ...prev,
+    //                 [currentQuestion]: true
+    //             }));
+    //             // Alert.alert(
+    //             //     "Time's Up!", 
+    //             //     "You've been penalized 0.5 points for not completing this question in time"
+    //             // );
+    //         } catch (err) {
+    //             console.log('Penalty application error:', err);
+    //         }
+    //     }
+    // };
     
     startTimer();
     
     return () => {
         clearInterval(timerInterval);
-        clearInterval(timeoutCheckInterval);
+        // clearInterval(timeoutCheckInterval);
     };
   }, [currentQuestion]);
 
@@ -415,11 +276,29 @@ const handleSelect = (rank, memberId) => {
   setSelections(prev => {
     const currentSelections = { ...prev[currentQuestion] };
     
+    // Handle removal case (when memberId is null)
     if (memberId === null) {
-    
+      // Remove this specific rank
       delete currentSelections[rank];
     } else {
-   
+      // Handle selection case
+      
+      // First, check if this member is already ranked in a different position
+      const existingRank = Object.entries(currentSelections).find(
+        ([r, id]) => id === memberId
+      );
+      
+      // If member is already ranked elsewhere, remove that ranking
+      if (existingRank) {
+        delete currentSelections[existingRank[0]];
+      }
+      
+      // Also check if this rank is already assigned to someone else
+      if (currentSelections[rank]) {
+        delete currentSelections[rank];
+      }
+      
+      // Add the new ranking
       currentSelections[rank] = memberId;
     }
     
@@ -430,9 +309,19 @@ const handleSelect = (rank, memberId) => {
   });
 };
 
-const confirmCurrentQuestion = async () => {
+ const confirmCurrentQuestion = async () => {
     const currentSelections = selections[currentQuestion] || {};
     const hasAtLeastOneRank = Object.keys(currentSelections).length > 0;
+    
+    // Check if timer is still running
+    if (!timerCompleted && timeRemaining > 0) {
+      Alert.alert(
+        "Timer Still Running",
+        "Please wait for the timer to complete before proceeding to the next question.",
+        [{ text: "OK", style: "cancel" }]
+      );
+      return;
+    }
     
     if (!hasAtLeastOneRank && !penalties[currentQuestion]) {
         Alert.alert(
@@ -470,7 +359,7 @@ const confirmCurrentQuestion = async () => {
     }
 
     proceedToNextQuestion(true);
-};
+  };
 
 const proceedToNextQuestion = async (isPartial = false) => {
     setIsSubmitting(true);
@@ -565,18 +454,8 @@ const proceedToNextQuestion = async (isPartial = false) => {
                 <Icon name="timer" size={20} color="#4F46E5" />
                 <Text style={styles.timerText}>{timeRemaining}s</Text>
               </View>
-              {isTimedOut && (
-                <View style={styles.timeoutBadge}>
-                  <Icon name="warning" size={16} color="#EF4444" />
-                  <Text style={styles.timeoutText}>Time's Up!</Text>
-                </View>
-              )}
-              {penalties[currentQuestion] && (
-                <View style={styles.penaltyBadge}>
-                  <Icon name="report" size={16} color="#F59E0B" />
-                  <Text style={styles.penaltyText}>Penalty</Text>
-                </View>
-              )}
+              
+              
             </View>
             
             {/* Question Row */}
@@ -670,35 +549,45 @@ const proceedToNextQuestion = async (isPartial = false) => {
                   </View>
                 ) : (
                   <TouchableOpacity
-                    style={styles.confirmButtonContainer}
-                    onPress={confirmCurrentQuestion}
-                    disabled={Object.keys(currentRankings).length < 1 || isSubmitting}
-                    activeOpacity={0.8}
-                  >
-                    <LinearGradient
-                      colors={(Object.keys(currentRankings).length < 1 || isSubmitting)
-                        ? ['#6B7280', '#4B5563']
-                        : currentQuestion < shuffledQuestions.length - 1 
-                          ? ['#10B981', '#059669'] 
-                          : ['#F59E0B', '#D97706']}
-                      style={styles.confirmButton}
-                    >
-                      {isSubmitting ? (
-                        <ActivityIndicator color="white" size="small" />
-                      ) : (
-                        <>
-                          <Text style={styles.confirmButtonText}>
-                            {currentQuestion < shuffledQuestions.length - 1 ? 'Confirm & Next' : 'Submit Survey'}
-                          </Text>
-                          <Icon 
-                            name={currentQuestion < shuffledQuestions.length - 1 ? "check" : "send"} 
-                            size={20} 
-                            color="#fff" 
-                          />
-                        </>
-                      )}
-                    </LinearGradient>
-                  </TouchableOpacity>
+    style={styles.confirmButtonContainer}
+    onPress={confirmCurrentQuestion}
+    disabled={
+      (Object.keys(currentRankings).length < 1 || isSubmitting || 
+      (!timerCompleted && timeRemaining > 0)) // Disable if timer still running
+    }
+    activeOpacity={0.8}
+  >
+    <LinearGradient
+      colors={((Object.keys(currentRankings).length < 1 || isSubmitting || 
+               (!timerCompleted && timeRemaining > 0)) // Same condition for colors
+        ? ['#6B7280', '#4B5563']
+        : currentQuestion < shuffledQuestions.length - 1 
+          ? ['#10B981', '#059669'] 
+          : ['#F59E0B', '#D97706'])}
+      style={styles.confirmButton}
+    >
+      {isSubmitting ? (
+        <ActivityIndicator color="white" size="small" />
+      ) : (
+        <>
+          <Text style={styles.confirmButtonText}>
+            {(!timerCompleted && timeRemaining > 0) 
+              ? `Wait ${timeRemaining}s for next question` 
+              : currentQuestion < shuffledQuestions.length - 1 
+                ? 'Confirm & Next' 
+                : 'Submit Survey'}
+          </Text>
+          {(!timerCompleted && timeRemaining > 0) ? null : (
+            <Icon 
+              name={currentQuestion < shuffledQuestions.length - 1 ? "check" : "send"} 
+              size={20} 
+              color="#fff" 
+            />
+          )}
+        </>
+      )}
+    </LinearGradient>
+  </TouchableOpacity>
                 )}
               </View>
             </View>
@@ -1008,10 +897,12 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     marginLeft: 4,
   },
-  selectedRankContainer: {
-    alignItems: 'center',
-    gap: 12,
-  },
+selectedRankContainer: {
+  flexDirection: 'row',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: 12,
+},
   rankBadge: {
     paddingHorizontal: 20,
     paddingVertical: 10,
@@ -1029,20 +920,20 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   removeButtonContainer: {
-    borderRadius: 20,
-    overflow: 'hidden',
+    marginLeft: 8,
   },
   removeButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    gap: 4,
   },
   removeButtonText: {
     color: '#fff',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
-    marginLeft: 6,
   },
   rankingButtons: {
     flexDirection: 'row',
@@ -1173,4 +1064,3 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
 });
-

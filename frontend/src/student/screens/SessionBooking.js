@@ -204,45 +204,52 @@ export default function SessionBooking() {
     }
   };
 
-  const fetchVenues = async (lvl) => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const authData = await auth.getAuthData();
-      if (!authData.token) {
-        throw new Error('Authentication required');
-      }
+ const fetchVenues = async (lvl) => {
+  try {
+    setLoading(true);
+    setError(null);
+    
+    const authData = await auth.getAuthData();
+    if (!authData.token) {
+      throw new Error('Authentication required');
+    }
 
-      const response = await api.student.getSessions(lvl);
-      console.log('Venues API Response:', response.data);
-      
-      if (!response.data || response.data.length === 0) {
-        setError(`No venues found for level ${lvl}.`);
-      } else {
-        setVenues(response.data);
-        // Check booking status for each venue
-        const booked = [];
-        for (const venue of response.data) {
-          try {
-            const bookingResponse = await api.student.checkBooking(venue.id);
+    const response = await api.student.getSessions(lvl);
+    console.log('Venues API Response:', response.data);
+    
+    if (!response.data || response.data.length === 0) {
+      setError(`No venues found for level ${lvl}.`);
+    } else {
+      setVenues(response.data);
+      // Check booking status for each venue with better error handling
+      const booked = [];
+      for (const venue of response.data) {
+        try {
+          const bookingResponse = await api.student.checkBooking(venue.id);
+          // Handle both successful responses and error responses
+          if (bookingResponse.data && bookingResponse.data.is_booked !== undefined) {
             if (bookingResponse.data.is_booked) {
               booked.push(venue.id);
             }
-          } catch (error) {
-            console.error('Error checking booking for venue:', venue.id, error);
+          } else if (bookingResponse.data && bookingResponse.data.error) {
+            console.log('Booking check returned error, assuming not booked:', bookingResponse.data.error);
+            // Continue without adding to booked array
           }
+        } catch (error) {
+          console.log('Booking check failed for venue:', venue.id, 'Assuming not booked');
+          // Don't add to booked array on error - assume not booked
         }
-        setBookedVenues(booked);
       }
-    } catch (error) {
-      console.error('Venues fetch error:', error);
-      setError(error.response?.data?.error || error.message || 'Failed to load venues');
-      setVenues([]);
-    } finally {
-      setLoading(false);
+      setBookedVenues(booked);
     }
-  };
+  } catch (error) {
+    console.error('Venues fetch error:', error);
+    setError(error.response?.data?.error || error.message || 'Failed to load venues');
+    setVenues([]);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const openVenueDetails = (venue) => {
     setSelectedVenue(venue);
@@ -641,6 +648,7 @@ export default function SessionBooking() {
     </View>
   );
 }
+
 
 const styles = StyleSheet.create({
   container: {
@@ -1089,4 +1097,3 @@ levelScrollContent: {
   paddingHorizontal: 4,
 },
 });
-

@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"time"
-
+// "strings"
 	"github.com/google/uuid"
 )
 
@@ -1607,47 +1607,68 @@ func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
         return
     }
 
-    // Check if student was in top 3 and should be promoted
-    var rank int
+    // Check if ALL surveys are completed for this session
+    var totalParticipants, completedCount int
     err = database.GetDB().QueryRow(`
-        SELECT ranking FROM (
-            SELECT 
-                student_id,
-                RANK() OVER (ORDER BY SUM(weighted_score - penalty_points) DESC) as ranking
-            FROM survey_results 
-            WHERE session_id = ? AND is_completed = 1
-            GROUP BY student_id
-        ) as ranks
-        WHERE student_id = ?`,
-        sessionID, studentID).Scan(&rank)
+        SELECT 
+            COUNT(DISTINCT sp.student_id) as total_participants,
+            COUNT(DISTINCT sc.student_id) as completed_count
+        FROM session_participants sp
+        LEFT JOIN survey_completion sc ON sp.session_id = sc.session_id AND sp.student_id = sc.student_id
+        WHERE sp.session_id = ? AND sp.is_dummy = FALSE`,
+        sessionID).Scan(&totalParticipants, &completedCount)
+    
+    if err != nil {
+        log.Printf("Error checking survey completion for level progression: %v", err)
+        // Continue with individual check
+        completedCount = 0
+        totalParticipants = 0
+    }
 
     promoted := false
     var newLevel int = currentLevel
-    
-    // Only promote if in top 3 AND not already at max level
-    if err == nil && rank <= 3 && rank > 0 && currentLevel < 5 {
-        newLevel = currentLevel + 1
-        if newLevel > 5 {
-            newLevel = 5
-        }
-        promoted = true
-        
-        // Update level in database
-        result, err := database.GetDB().Exec(`
-            UPDATE student_users 
-            SET current_gd_level = ? 
-            WHERE id = ? AND current_gd_level < 5`,
-            newLevel, studentID)
-        
-        if err != nil {
-            log.Printf("Failed to update level for student %s: %v", studentID, err)
-            promoted = false
-            newLevel = currentLevel
-        } else {
-            rowsAffected, _ := result.RowsAffected()
-            promoted = rowsAffected > 0
-            if !promoted {
+    var rank int
+
+    // Only check ranking if ALL surveys are completed
+    if completedCount >= totalParticipants && totalParticipants > 0 {
+        // Check if student was in top 3 and should be promoted
+        err = database.GetDB().QueryRow(`
+            SELECT ranking FROM (
+                SELECT 
+                    student_id,
+                    RANK() OVER (ORDER BY SUM(weighted_score - penalty_points) DESC) as ranking
+                FROM survey_results 
+                WHERE session_id = ? AND is_completed = 1
+                GROUP BY student_id
+            ) as ranks
+            WHERE student_id = ?`,
+            sessionID, studentID).Scan(&rank)
+
+        // Only promote if in top 3 AND not already at max level AND all surveys completed
+        if err == nil && rank <= 3 && rank > 0 && currentLevel < 5 {
+            newLevel = currentLevel + 1
+            if newLevel > 5 {
+                newLevel = 5
+            }
+            promoted = true
+            
+            // Update level in database
+            result, err := database.GetDB().Exec(`
+                UPDATE student_users 
+                SET current_gd_level = ? 
+                WHERE id = ? AND current_gd_level < 5`,
+                newLevel, studentID)
+            
+            if err != nil {
+                log.Printf("Failed to update level for student %s: %v", studentID, err)
+                promoted = false
                 newLevel = currentLevel
+            } else {
+                rowsAffected, _ := result.RowsAffected()
+                promoted = rowsAffected > 0
+                if !promoted {
+                    newLevel = currentLevel
+                }
             }
         }
     }
@@ -1660,6 +1681,9 @@ func CheckLevelProgression(w http.ResponseWriter, r *http.Request) {
         "rank":          rank,
         "session_id":    sessionID,
         "student_id":    studentID,
+        "all_completed": completedCount >= totalParticipants && totalParticipants > 0,
+        "completed":     completedCount,
+        "total":         totalParticipants,
     })
 }
 
@@ -1693,9 +1717,9 @@ func clearCompletedBookings(sessionID string) error {
 
     // Get all students who participated in this completed session
     rows, err := tx.Query(`
-        SELECT student_id 
-        FROM session_participants 
-        WHERE session_id = ? AND is_dummy = FALSE`,
+        SELECT DISTINCT sp.student_id 
+        FROM session_participants sp 
+        WHERE sp.session_id = ? AND sp.is_dummy = FALSE`,
         sessionID)
     
     if err != nil {
@@ -1712,7 +1736,7 @@ func clearCompletedBookings(sessionID string) error {
         studentIDs = append(studentIDs, studentID)
     }
 
-    // Clear current_booking for all participants
+    // Clear current_booking for all participants if it matches this session
     for _, studentID := range studentIDs {
         _, err := tx.Exec(`
             UPDATE student_users 
@@ -1726,6 +1750,17 @@ func clearCompletedBookings(sessionID string) error {
         } else {
             log.Printf("Cleared booking for student %s after session completion", studentID)
         }
+    }
+
+    // Also mark the session as completed if not already
+    _, err = tx.Exec(`
+        UPDATE gd_sessions 
+        SET status = 'completed', end_time = NOW()
+        WHERE id = ? AND status != 'completed'`,
+        sessionID)
+    
+    if err != nil {
+        log.Printf("Error marking session as completed: %v", err)
     }
 
     return tx.Commit()
@@ -1752,6 +1787,45 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 
+    // Check if venue has active session that hasn't expired
+    var venueExists bool
+   var venueLevel int
+    var endTimeStr sql.NullString
+    err = tx.QueryRow(`
+        SELECT v.level, s.end_time
+        FROM venues v 
+        LEFT JOIN gd_sessions s ON v.id = s.venue_id 
+        AND s.status IN ('pending', 'active', 'lobby')
+        WHERE v.id = ? AND v.is_active = TRUE
+        ORDER BY s.created_at DESC LIMIT 1`, req.VenueID).Scan(&venueLevel, &endTimeStr)
+
+    if err != nil {
+        if err == sql.ErrNoRows {
+            w.WriteHeader(http.StatusNotFound)
+            json.NewEncoder(w).Encode(map[string]string{"error": "Venue not found"})
+        } else {
+            w.WriteHeader(http.StatusInternalServerError)
+            json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
+        }
+        return
+    }
+
+    // Check if session has expired
+    if endTimeStr.Valid {
+        endTime, err := time.Parse("2006-01-02 15:04:05", endTimeStr.String)
+        if err == nil && endTime.Before(time.Now()) {
+            w.WriteHeader(http.StatusGone)
+            json.NewEncoder(w).Encode(map[string]string{"error": "This venue session has expired"})
+            return
+        }
+    }
+
+    if !venueExists {
+        w.WriteHeader(http.StatusGone)
+        json.NewEncoder(w).Encode(map[string]string{"error": "This venue session has expired"})
+        return
+    }
+
 	var studentLevel int
 	err = tx.QueryRow("SELECT current_gd_level FROM student_users WHERE id = ?", studentID).Scan(&studentLevel)
 	if err != nil {
@@ -1761,13 +1835,13 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get venue level
-	var venueLevel int
-	err = tx.QueryRow("SELECT level FROM venues WHERE id = ?", req.VenueID).Scan(&venueLevel)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to verify venue level"})
-		return
-	}
+	// var venueLevel int
+	// err = tx.QueryRow("SELECT level FROM venues WHERE id = ?", req.VenueID).Scan(&venueLevel)
+	// if err != nil {
+	// 	w.WriteHeader(http.StatusInternalServerError)
+	// 	json.NewEncoder(w).Encode(map[string]string{"error": "Failed to verify venue level"})
+	// 	return
+	// }
 
 	// Check if student is trying to book a venue of their level
 	if studentLevel != venueLevel {
@@ -1778,7 +1852,7 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// MODIFIED: Check if student already has an active booking for THIS SPECIFIC LEVEL
+	//  Check if student already has an active booking for THIS SPECIFIC LEVEL
 	var activeBookingCount int
 	err = tx.QueryRow(`
         SELECT COUNT(*) 
@@ -1924,61 +1998,106 @@ func BookVenue(w http.ResponseWriter, r *http.Request) {
 }
 
 func GetAvailableSessions(w http.ResponseWriter, r *http.Request) {
-	levelStr := r.URL.Query().Get("level")
-	level, err := strconv.Atoi(levelStr)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid level"})
-		return
-	}
+    levelStr := r.URL.Query().Get("level")
+    level, err := strconv.Atoi(levelStr)
+    if err != nil {
+        w.WriteHeader(http.StatusBadRequest)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Invalid level"})
+        return
+    }
 
-	rows, err := database.GetDB().Query(`
-        SELECT v.id, v.name, v.capacity, v.session_timing, v.table_details, v.level,
-               (SELECT COUNT(*) FROM session_participants sp 
+    // MODIFIED: Get all venues but include session status information
+    rows, err := database.GetDB().Query(`
+        SELECT 
+            v.id, 
+            v.name, 
+            v.capacity, 
+            v.session_timing, 
+            v.table_details, 
+            v.level,
+            COALESCE((
+                SELECT COUNT(*) 
+                FROM session_participants sp 
                 JOIN gd_sessions s ON sp.session_id = s.id 
-                WHERE s.venue_id = v.id) as booked
+                WHERE s.venue_id = v.id 
+                AND s.status IN ('pending', 'active', 'lobby')
+                AND (s.end_time IS NULL OR s.end_time > NOW())
+            ), 0) as booked,
+            -- Check if any active session exists for this venue
+            EXISTS(
+                SELECT 1 FROM gd_sessions s 
+                WHERE s.venue_id = v.id 
+                AND s.status IN ('pending', 'active', 'lobby')
+                AND (s.end_time IS NULL OR s.end_time > NOW())
+            ) as has_active_session,
+            -- Get the latest session end time
+            (
+                SELECT MAX(s.end_time) 
+                FROM gd_sessions s 
+                WHERE s.venue_id = v.id 
+                AND s.status IN ('pending', 'active', 'lobby')
+                AND (s.end_time IS NULL OR s.end_time > NOW())
+            ) as latest_end_time
         FROM venues v 
-        WHERE v.level = ? AND v.is_active = TRUE`, level)
+        WHERE v.level = ? 
+        AND v.is_active = TRUE`, level)
 
-	if err != nil {
-		log.Printf("Database error: %v", err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
-		return
-	}
-	defer rows.Close()
+    if err != nil {
+        log.Printf("Database error: %v", err)
+        w.WriteHeader(http.StatusInternalServerError)
+        json.NewEncoder(w).Encode(map[string]string{"error": "Database error"})
+        return
+    }
+    defer rows.Close()
 
-	var venues []map[string]interface{}
-	for rows.Next() {
-		var venue struct {
-			ID            string
-			Name          string
-			Capacity      int
-			SessionTiming string
-			TableDetails  string
-			Level         int
-			Booked        int
-		}
-		if err := rows.Scan(&venue.ID, &venue.Name, &venue.Capacity,
-			&venue.SessionTiming, &venue.TableDetails, &venue.Level, &venue.Booked); err != nil {
-			log.Printf("Error scanning venue row: %v", err)
-			continue
-		}
+    var venues []map[string]interface{}
+    for rows.Next() {
+        var venue struct {
+            ID            string
+            Name          string
+            Capacity      int
+            SessionTiming string
+            TableDetails  string
+            Level         int
+            Booked        int
+            HasActiveSession bool
+            LatestEndTime sql.NullString
+        }
+        if err := rows.Scan(&venue.ID, &venue.Name, &venue.Capacity,
+            &venue.SessionTiming, &venue.TableDetails, &venue.Level, 
+            &venue.Booked, &venue.HasActiveSession, &venue.LatestEndTime); err != nil {
+            log.Printf("Error scanning venue row: %v", err)
+            continue
+        }
 
-		venues = append(venues, map[string]interface{}{
-			"id":             venue.ID,
-			"venue_name":     venue.Name,
-			"capacity":       venue.Capacity,
-			"booked":         venue.Booked,
-			"remaining":      venue.Capacity - venue.Booked,
-			"session_timing": venue.SessionTiming,
-			"table_details":  venue.TableDetails,
-			"level":          venue.Level,
-		})
-	}
+        // Check if session has expired - if there's no active session, it's not expired
+        isExpired := venue.HasActiveSession && venue.LatestEndTime.Valid
+        if isExpired {
+            endTime, err := time.Parse("2006-01-02 15:04:05", venue.LatestEndTime.String)
+            if err == nil && endTime.Before(time.Now()) {
+                isExpired = true
+            } else {
+                isExpired = false
+            }
+        }
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(venues)
+        venues = append(venues, map[string]interface{}{
+            "id":             venue.ID,
+            "venue_name":     venue.Name,
+            "capacity":       venue.Capacity,
+            "booked":         venue.Booked,
+            "remaining":      venue.Capacity - venue.Booked,
+            "session_timing": venue.SessionTiming,
+            "table_details":  venue.TableDetails,
+            "level":          venue.Level,
+            "has_active_session": venue.HasActiveSession,
+            "is_expired":     isExpired,
+            "end_time":       venue.LatestEndTime.String,
+        })
+    }
+
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(venues)
 }
 
 func CheckBooking(w http.ResponseWriter, r *http.Request) {

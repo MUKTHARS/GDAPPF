@@ -204,7 +204,7 @@ export default function SessionBooking() {
     }
   };
 
- const fetchVenues = async (lvl) => {
+const fetchVenues = async (lvl) => {
   try {
     setLoading(true);
     setError(null);
@@ -219,25 +219,24 @@ export default function SessionBooking() {
     
     if (!response.data || response.data.length === 0) {
       setError(`No venues found for level ${lvl}.`);
+      setVenues([]);
+      setBookedVenues([]);
     } else {
+      // Set all venues first
       setVenues(response.data);
-      // Check booking status for each venue with better error handling
+      
+      // Check booking status only for non-expired venues
       const booked = [];
       for (const venue of response.data) {
-        try {
-          const bookingResponse = await api.student.checkBooking(venue.id);
-          // Handle both successful responses and error responses
-          if (bookingResponse.data && bookingResponse.data.is_booked !== undefined) {
-            if (bookingResponse.data.is_booked) {
+        if (!venue.is_expired) {
+          try {
+            const bookingResponse = await api.student.checkBooking(venue.id);
+            if (bookingResponse.data && bookingResponse.data.is_booked) {
               booked.push(venue.id);
             }
-          } else if (bookingResponse.data && bookingResponse.data.error) {
-            console.log('Booking check returned error, assuming not booked:', bookingResponse.data.error);
-            // Continue without adding to booked array
+          } catch (error) {
+            console.log('Booking check failed for venue:', venue.id);
           }
-        } catch (error) {
-          console.log('Booking check failed for venue:', venue.id, 'Assuming not booked');
-          // Don't add to booked array on error - assume not booked
         }
       }
       setBookedVenues(booked);
@@ -246,6 +245,7 @@ export default function SessionBooking() {
     console.error('Venues fetch error:', error);
     setError(error.response?.data?.error || error.message || 'Failed to load venues');
     setVenues([]);
+    setBookedVenues([]);
   } finally {
     setLoading(false);
   }
@@ -348,34 +348,60 @@ export default function SessionBooking() {
     return '#EF4444';
   };
 
-  const renderVenueItem = ({ item }) => (
-    <TouchableOpacity 
-      style={[styles.venueCard, { borderLeftColor: getVenueAccentColor(item.id) }]}
-      onPress={() => openVenueDetails(item)}
-      disabled={loading}
-      activeOpacity={0.7}
-    >
-      <ImageBackground
-  source={getVenueBackgroundImage(item.id)}
-  style={styles.venueCardGradient}
-  imageStyle={styles.venueCardBackgroundImage}
->
-  <LinearGradient
-    colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.6)']}
-    start={{x: 0, y: 0}}
-    end={{x: 0, y: 1}}
-    style={styles.venueCardOverlay}
+const renderVenueItem = ({ item }) => (
+  <TouchableOpacity 
+    style={[
+      styles.venueCard, 
+      { 
+        borderLeftColor: getVenueAccentColor(item.id),
+        opacity: item.is_expired ? 0.7 : 1
+      }
+    ]}
+    onPress={() => !item.is_expired && openVenueDetails(item)}
+    disabled={loading || item.is_expired}
+    activeOpacity={0.7}
   >
+    <ImageBackground
+      source={getVenueBackgroundImage(item.id)}
+      style={styles.venueCardGradient}
+      imageStyle={styles.venueCardBackgroundImage}
+    >
+      <LinearGradient
+        colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.6)']}
+        start={{x: 0, y: 0}}
+        end={{x: 0, y: 1}}
+        style={styles.venueCardOverlay}
+      >
         {renderPatternOverlay(item.id)}
+        
+        {/* Expired Session Banner */}
+        {item.is_expired && (
+          <View style={styles.expiredBanner}>
+            <Icon name="schedule" size={14} color="#fff" />
+            <Text style={styles.expiredBannerText}>Session Expired</Text>
+          </View>
+        )}
+        
         <View style={styles.cardContent}>
           <View style={styles.cardHeader}>
             <View style={styles.venueNameContainer}>
-              <View style={[styles.venueIconContainer, { backgroundColor: getVenueAccentColor(item.id) + '40' }]}>
-                <Icon name="place" size={18} color={getVenueAccentColor(item.id)} />
+              <View style={[styles.venueIconContainer, { 
+                backgroundColor: item.is_expired ? '#6B7280' : getVenueAccentColor(item.id) + '40' 
+              }]}>
+                <Icon 
+                  name="place" 
+                  size={18} 
+                  color={item.is_expired ? '#9CA3AF' : getVenueAccentColor(item.id)} 
+                />
               </View>
-              <Text style={styles.venueName}>{item.venue_name}</Text>
+              <Text style={[
+                styles.venueName,
+                item.is_expired && styles.expiredText
+              ]}>
+                {item.venue_name}
+              </Text>
             </View>
-            {bookedVenues.includes(item.id) && (
+            {bookedVenues.includes(item.id) && !item.is_expired && (
               <View style={styles.bookedBadge}>
                 <Icon name="check-circle" size={14} color="#10B981" />
                 <Text style={styles.bookedBadgeText}>Booked</Text>
@@ -386,61 +412,85 @@ export default function SessionBooking() {
           <View style={styles.cardBody}>
             <View style={styles.infoRow}>
               <View style={styles.infoItem}>
-                <Icon name="schedule" size={16} color="#CBD5E1" />
-                <Text style={styles.infoLabel}>Timing</Text>
-                <Text style={styles.infoValue}>{item.session_timing || 'Not specified'}</Text>
+                <Icon name="schedule" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
+                <Text style={[
+                  styles.infoLabel,
+                  item.is_expired && styles.expiredText
+                ]}>Timing</Text>
+                <Text style={[
+                  styles.infoValue,
+                  item.is_expired && styles.expiredText
+                ]}>{item.session_timing || 'Not specified'}</Text>
               </View>
               
               <View style={styles.infoItem}>
-                <Icon name="group" size={16} color="#CBD5E1" />
-                <Text style={styles.infoLabel}>Capacity</Text>
-                <Text style={styles.infoValue}>{item.capacity}</Text>
+                <Icon name="group" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
+                <Text style={[
+                  styles.infoLabel,
+                  item.is_expired && styles.expiredText
+                ]}>Capacity</Text>
+                <Text style={[
+                  styles.infoValue,
+                  item.is_expired && styles.expiredText
+                ]}>{item.capacity}</Text>
               </View>
             </View>
 
-            <View style={styles.availabilitySection}>
-              <View style={styles.availabilityHeader}>
-                <Text style={styles.availabilityLabel}>Available Spots</Text>
-                <Text style={[styles.availabilityNumber, { color: getAvailabilityColor(item.remaining, item.capacity) }]}>
-                  {item.remaining}
-                </Text>
-              </View>
-              <View style={styles.progressBarContainer}>
-                <View style={styles.progressBar}>
-                  <View 
-                    style={[
-                      styles.progressFill,
-                      { 
-                        width: `${(item.remaining / item.capacity) * 100}%`,
-                        backgroundColor: getAvailabilityColor(item.remaining, item.capacity)
-                      }
-                    ]} 
-                  />
+            {!item.is_expired && (
+              <View style={styles.availabilitySection}>
+                <View style={styles.availabilityHeader}>
+                  <Text style={styles.availabilityLabel}>Available Spots</Text>
+                  <Text style={[styles.availabilityNumber, { 
+                    color: getAvailabilityColor(item.remaining, item.capacity) 
+                  }]}>
+                    {item.remaining}
+                  </Text>
                 </View>
-                <Text style={styles.progressText}>
-                  {Math.round((item.remaining / item.capacity) * 100)}%
-                </Text>
+                <View style={styles.progressBarContainer}>
+                  <View style={styles.progressBar}>
+                    <View 
+                      style={[
+                        styles.progressFill,
+                        { 
+                          width: `${(item.remaining / item.capacity) * 100}%`,
+                          backgroundColor: getAvailabilityColor(item.remaining, item.capacity)
+                        }
+                      ]} 
+                    />
+                  </View>
+                  <Text style={styles.progressText}>
+                    {Math.round((item.remaining / item.capacity) * 100)}%
+                  </Text>
+                </View>
               </View>
-            </View>
+            )}
           </View>
 
           <View style={styles.cardFooter}>
             <View style={styles.statusIndicator}>
               <View style={[
                 styles.statusDot, 
-                { backgroundColor: item.remaining > 0 ? '#10B981' : '#EF4444' }
+                { 
+                  backgroundColor: item.is_expired ? '#6B7280' : 
+                    (item.remaining > 0 ? '#10B981' : '#EF4444') 
+                }
               ]} />
-              <Text style={styles.statusText}>
-                {item.remaining > 0 ? 'Available' : 'Full'}
+              <Text style={[
+                styles.statusText,
+                item.is_expired && styles.expiredText
+              ]}>
+                {item.is_expired ? 'Expired' : (item.remaining > 0 ? 'Available' : 'Full')}
               </Text>
             </View>
-            <Icon name="keyboard-arrow-right" size={20} color="#CBD5E1" />
+            {!item.is_expired && (
+              <Icon name="keyboard-arrow-right" size={20} color="#CBD5E1" />
+            )}
           </View>
         </View>
       </LinearGradient>
-      </ImageBackground>
-    </TouchableOpacity>
-  );
+    </ImageBackground>
+  </TouchableOpacity>
+);
 
   return (
     <View style={styles.container}>
@@ -583,7 +633,14 @@ export default function SessionBooking() {
                       </Text>
                     </View>
                   </View>
-                  
+                 {selectedVenue && selectedVenue.is_expired && (
+  <View style={styles.expiredSessionBanner}>
+    <Icon name="error-outline" size={20} color="#DC2626" />
+    <Text style={styles.expiredSessionText}>
+      This session has expired and cannot be booked
+    </Text>
+  </View>
+)}
                   {isBooked ? (
                     <View style={styles.modalBookedSection}>
                       <View style={styles.modalBookedStatus}>
@@ -624,20 +681,33 @@ export default function SessionBooking() {
                       </TouchableOpacity>
                     </View>
                   ) : (
-                    <TouchableOpacity
-                      style={[
-                        styles.modalActionButton,
-                        styles.modalBookButton,
-                        selectedVenue.remaining <= 0 && styles.modalActionButtonDisabled
-                      ]}
-                      onPress={handleBookVenue}
-                      disabled={loading || selectedVenue.remaining <= 0}
-                    >
-                      <Icon name={selectedVenue.remaining <= 0 ? "block" : "event-available"} size={18} color="#fff" />
-                      <Text style={styles.modalActionButtonText}>
-                        {selectedVenue.remaining <= 0 ? 'Fully Booked' : 'Book Session'}
-                      </Text>
-                    </TouchableOpacity>
+
+                    
+<TouchableOpacity
+  style={[
+    styles.modalActionButton,
+    styles.modalBookButton,
+    (selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked) && 
+    styles.modalActionButtonDisabled
+  ]}
+  onPress={handleBookVenue}
+  disabled={loading || selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked}
+>
+  <Icon 
+    name={
+      selectedVenue.is_expired ? "block" : 
+      selectedVenue.remaining <= 0 ? "block" : 
+      isBooked ? "check-circle" : "event-available"
+    } 
+    size={18} 
+    color="#fff" 
+  />
+  <Text style={styles.modalActionButtonText}>
+    {selectedVenue.is_expired ? 'Session Expired' : 
+     selectedVenue.remaining <= 0 ? 'Fully Booked' : 
+     isBooked ? 'Already Booked' : 'Book Session'}
+  </Text>
+</TouchableOpacity>
                   )}
                 </View>
               </>
@@ -1095,5 +1165,21 @@ venueCardOverlay: {
 levelScrollContent: {
   flexDirection: 'row',
   paddingHorizontal: 4,
+},
+
+expiredSessionBanner: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  backgroundColor: '#FEF2F2',
+  padding: 12,
+  borderRadius: 8,
+  marginBottom: 16,
+  borderWidth: 1,
+  borderColor: '#FECACA',
+},
+expiredSessionText: {
+  color: '#DC2626',
+  marginLeft: 8,
+  fontWeight: '500',
 },
 });

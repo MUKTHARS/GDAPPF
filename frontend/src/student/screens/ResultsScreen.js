@@ -283,7 +283,7 @@ const LevelUpModal = () => (
           onPress={() => {
             setLevelUpModal(false);
             // Refresh the profile screen by navigating to it with params
-            navigation.navigate('Profile', { levelUpdated: true });
+            navigation.navigate('Profile', { levelUpdated: false });
           }}
           activeOpacity={0.8}
         >

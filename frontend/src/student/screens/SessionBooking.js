@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, FlatList, Text, TouchableOpacity, StyleSheet, ScrollView ,ActivityIndicator, Alert, Modal, TextInput } from 'react-native';
+import { View, FlatList, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Alert, Modal, TextInput, ImageBackground } from 'react-native';
 import api from '../services/api';
 import auth from '../services/auth'; 
 import { globalStyles, colors, layout } from '../assets/globalStyles';
@@ -9,7 +9,7 @@ import HamburgerHeader from '../components/HamburgerHeader';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import LinearGradient from 'react-native-linear-gradient';
 import StoryCircles from '../components/StoryCircles';
-import { ImageBackground } from 'react-native';
+
 export default function SessionBooking() {
   const [venues, setVenues] = useState([]);
   const [level, setLevel] = useState(1);
@@ -22,45 +22,35 @@ export default function SessionBooking() {
   const [bookedVenues, setBookedVenues] = useState([]);
   const navigation = useNavigation();
 
+  const getVenueBackgroundImage = (venueId) => {
+    const backgroundImages = [
+      { uri: 'https://plus.unsplash.com/premium_photo-1687919417608-09b4f68aafca?w=500&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MXx8ZGFyayUyMHZlbnVlcyUyMHdpdGglMjBuZW9uJTIwY29sb3Vyc3xlbnwwfHwwfHx8MA%3D%3D' },
+      { uri: 'https://plus.unsplash.com/premium_photo-1687894509815-fcf10b8b4e6a?w=500&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTd8fGRhcmslMjB2ZW51ZXMlMjB3aXRoJTIwbmVvbiUyMGNvbG91cnN8ZW58MHx8MHx8fDA%3D' },
+      { uri: 'https://images.unsplash.com/photo-1699907236334-ee4cf86eba5c?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
+      { uri: 'https://images.unsplash.com/photo-1748280887521-6967d0f27450?q=80&w=1171&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
+      { uri: 'https://images.unsplash.com/photo-1693756948617-4f7bdd57bf54?q=80&w=1076&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
+    ];
 
- const getVenueBackgroundImage = (venueId) => {
-  const backgroundImages = [
-    { uri: 'https://plus.unsplash.com/premium_photo-1687919417608-09b4f68aafca?w=500&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MXx8ZGFyayUyMHZlbnVlcyUyMHdpdGglMjBuZW9uJTIwY29sb3Vyc3xlbnwwfHwwfHx8MA%3D%3D' },
-    { uri: 'https://plus.unsplash.com/premium_photo-1687894509815-fcf10b8b4e6a?w=500&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxzZWFyY2h8MTd8fGRhcmslMjB2ZW51ZXMlMjB3aXRoJTIwbmVvbiUyMGNvbG91cnN8ZW58MHx8MHx8fDA%3D' },
-    { uri: 'https://images.unsplash.com/photo-1699907236334-ee4cf86eba5c?q=80&w=1170&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
-    { uri: 'https://images.unsplash.com/photo-1748280887521-6967d0f27450?q=80&w=1171&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
-    { uri: 'https://images.unsplash.com/photo-1693756948617-4f7bdd57bf54?q=80&w=1076&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D' },
-  ];
-
-  let id;
-  if (typeof venueId === 'string') {
-    let hash = 0;
-    for (let i = 0; i < venueId.length; i++) {
-      hash = ((hash << 5) - hash) + venueId.charCodeAt(i);
-      hash = hash & hash;
+    let id;
+    if (typeof venueId === 'string') {
+      let hash = 0;
+      for (let i = 0; i < venueId.length; i++) {
+        hash = ((hash << 5) - hash) + venueId.charCodeAt(i);
+        hash = hash & hash;
+      }
+      id = Math.abs(hash);
+    } else {
+      id = venueId || 0;
     }
-    id = Math.abs(hash);
-  } else {
-    id = venueId || 0;
-  }
 
-  const imageIndex = id % backgroundImages.length;
-  return backgroundImages[imageIndex];
-};
+    const imageIndex = id % backgroundImages.length;
+    return backgroundImages[imageIndex];
+  };
 
-  // Function to get different colors based on venue ID for subtle variety
   const getVenueAccentColor = (venueId) => {
     const accentColors = [
-      '#4F46E5', // Indigo
-      '#7C3AED', // Purple
-      '#2563EB', // Blue
-      '#059669', // Emerald
-      '#DC2626', // Red
-      '#EA580C', // Orange
-      '#0891B2', // Cyan
-      '#9333EA', // Violet
-      '#16A34A', // Green
-      '#C2410C', // Orange-red
+      '#4F46E5', '#7C3AED', '#2563EB', '#059669', '#DC2626',
+      '#EA580C', '#0891B2', '#9333EA', '#16A34A', '#C2410C',
     ];
     
     let id;
@@ -79,131 +69,6 @@ export default function SessionBooking() {
     return accentColors[colorIndex] || '#4F46E5';
   };
 
-  // Function to get gradient colors for venue cards
-  const getVenueGradientColors = (venueId) => {
-    const baseColor = getVenueAccentColor(venueId);
-    // Create a darker version for gradient
-    const darkColor = baseColor + '15'; // 15% opacity
-    const lighterColor = baseColor + '25'; // 25% opacity
-    return [darkColor, lighterColor];
-  };
-
-  // Function to get line pattern type based on venue ID
-  const getPatternType = (venueId) => {
-    let id;
-    if (typeof venueId === 'string') {
-      let hash = 0;
-      for (let i = 0; i < venueId.length; i++) {
-        hash = ((hash << 5) - hash) + venueId.charCodeAt(i);
-        hash = hash & hash;
-      }
-      id = Math.abs(hash);
-    } else {
-      id = venueId || 0;
-    }
-    
-    const patterns = ['diagonal', 'grid', 'vertical', 'dots'];
-    return patterns[id % patterns.length];
-  };
-
-  // Function to render pattern overlay
-  const renderPatternOverlay = (venueId) => {
-    const patternType = getPatternType(venueId);
-    const accentColor = getVenueAccentColor(venueId);
-    
-    switch (patternType) {
-      case 'diagonal':
-        return (
-          <View style={styles.patternOverlay}>
-            {[...Array(8)].map((_, i) => (
-              <View 
-                key={i}
-                style={[
-                  styles.diagonalLine,
-                  { 
-                    backgroundColor: accentColor + '08',
-                    left: i * 40 - 20,
-                  }
-                ]} 
-              />
-            ))}
-          </View>
-        );
-      case 'grid':
-        return (
-          <View style={styles.patternOverlay}>
-            {[...Array(6)].map((_, i) => (
-              <View key={`h-${i}`}>
-                <View 
-                  style={[
-                    styles.horizontalLine,
-                    { 
-                      backgroundColor: accentColor + '06',
-                      top: i * 30,
-                    }
-                  ]} 
-                />
-              </View>
-            ))}
-            {[...Array(4)].map((_, i) => (
-              <View key={`v-${i}`}>
-                <View 
-                  style={[
-                    styles.verticalLine,
-                    { 
-                      backgroundColor: accentColor + '06',
-                      left: i * 80,
-                    }
-                  ]} 
-                />
-              </View>
-            ))}
-          </View>
-        );
-      case 'vertical':
-        return (
-          <View style={styles.patternOverlay}>
-            {[...Array(6)].map((_, i) => (
-              <View 
-                key={i}
-                style={[
-                  styles.verticalLine,
-                  { 
-                    backgroundColor: accentColor + '08',
-                    left: i * 50,
-                  }
-                ]} 
-              />
-            ))}
-          </View>
-        );
-      case 'dots':
-        return (
-          <View style={styles.patternOverlay}>
-            {[...Array(40)].map((_, i) => {
-              const row = Math.floor(i / 8);
-              const col = i % 8;
-              return (
-                <View 
-                  key={i}
-                  style={[
-                    styles.dot,
-                    { 
-                      backgroundColor: accentColor + '08',
-                      left: col * 40,
-                      top: row * 30,
-                    }
-                  ]} 
-                />
-              );
-            })}
-          </View>
-        );
-      default:
-        return null;
-    }
-  };
-
 const fetchVenues = async (lvl) => {
   try {
     setLoading(true);
@@ -214,32 +79,60 @@ const fetchVenues = async (lvl) => {
       throw new Error('Authentication required');
     }
 
-    const response = await api.student.getSessions(lvl);
-    console.log('Venues API Response:', response.data);
+    // Fetch venues for ALL levels
+    const allVenues = [];
+    const bookedVenuesList = [];
     
-    if (!response.data || response.data.length === 0) {
-      setError(`No venues found for level ${lvl}.`);
+    // Fetch venues for each level and combine them
+    for (let currentLevel = 1; currentLevel <= 5; currentLevel++) {
+      try {
+        const response = await api.student.getSessions(currentLevel);
+        
+        if (response.data && response.data.length > 0) {
+          // Process venues with proper expiry logic
+          const processedVenues = response.data.map(venue => {
+            // Use the backend's is_expired flag directly for accurate expiration
+            const isExpired = venue.is_expired === true;
+            
+            return {
+              ...venue,
+              is_expired: isExpired
+            };
+          });
+          
+          allVenues.push(...processedVenues);
+          
+          // Check booking status only for non-expired venues of current level
+          for (const venue of processedVenues) {
+            if (!venue.is_expired && venue.level === lvl) {
+              try {
+                const bookingResponse = await api.student.checkBooking(venue.id);
+                // Only add to booked venues if the response is true
+                if (bookingResponse.data && bookingResponse.data.is_booked === true) {
+                  bookedVenuesList.push(venue.id);
+                }
+              } catch (error) {
+                console.log('Booking check failed for venue:', venue.id, error);
+                // Don't add to booked venues if check fails
+              }
+            }
+          }
+        }
+      } catch (levelError) {
+        console.log(`Error fetching level ${currentLevel} venues:`, levelError);
+      }
+    }
+    
+    if (allVenues.length === 0) {
+      setError(`No venues found for any level.`);
       setVenues([]);
       setBookedVenues([]);
     } else {
-      // Set all venues first
-      setVenues(response.data);
+      // Filter venues to show only the selected level
+      const filteredVenues = allVenues.filter(venue => venue.level === lvl);
       
-      // Check booking status only for non-expired venues
-      const booked = [];
-      for (const venue of response.data) {
-        if (!venue.is_expired) {
-          try {
-            const bookingResponse = await api.student.checkBooking(venue.id);
-            if (bookingResponse.data && bookingResponse.data.is_booked) {
-              booked.push(venue.id);
-            }
-          } catch (error) {
-            console.log('Booking check failed for venue:', venue.id);
-          }
-        }
-      }
-      setBookedVenues(booked);
+      setVenues(filteredVenues);
+      setBookedVenues(bookedVenuesList);
     }
   } catch (error) {
     console.error('Venues fetch error:', error);
@@ -251,60 +144,107 @@ const fetchVenues = async (lvl) => {
   }
 };
 
-  const openVenueDetails = (venue) => {
-    setSelectedVenue(venue);
-    checkIfBooked(venue.id);
-    setIsModalVisible(true);
-  };
-
-  const checkIfBooked = async (venueId) => {
-    try {
-      const authData = await auth.getAuthData();
-      const response = await api.student.checkBooking(venueId);
-      setIsBooked(response.data.is_booked);
-    } catch (error) {
-      console.error('Check booking error:', error);
-      setIsBooked(false);
+const checkIfBooked = async (venueId) => {
+  try {
+    // Only check booking status for non-expired venues
+    const venue = venues.find(v => v.id === venueId);
+    if (venue && venue.is_expired) {
+      setIsBooked(false); // Expired venues can't be booked
+      return;
     }
-  };
+    
+    const authData = await auth.getAuthData();
+    const response = await api.student.checkBooking(venueId);
+    setIsBooked(response.data.is_booked === true);
+  } catch (error) {
+    console.error('Check booking error:', error);
+    setIsBooked(false);
+  }
+};
 
-  const handleBookVenue = async () => {
+// Update the openVenueDetails function
+const openVenueDetails = (venue) => {
+  setSelectedVenue(venue);
+  
+  // For expired venues, don't check booking status
+  if (venue.is_expired) {
+    setIsBooked(false);
+  } else {
+    checkIfBooked(venue.id);
+  }
+  
+  setIsModalVisible(true);
+};
+
+const handleBookVenue = async () => {
+  // Prevent booking expired venues
+  if (selectedVenue.is_expired) {
+    Alert.alert('Booking Failed', 'This session has expired and cannot be booked');
+    return;
+  }
+
+  try {
+    setLoading(true);
+    const authData = await auth.getAuthData();
+    const studentLevel = parseInt(authData.level || 1);
+    
+    if (studentLevel !== selectedVenue.level) {
+      Alert.alert(
+        'Booking Failed',
+        `You can only book venues for your current level (Level ${studentLevel})`
+      );
+      return;
+    }
+    
+    // Check if student already has an active booking at this level
     try {
-      setLoading(true);
-      const authData = await auth.getAuthData();
-      const studentLevel = parseInt(authData.level || 1);
+      const existingBookingsResponse = await api.student.getUserBookings();
+      const activeBookings = existingBookingsResponse.data || [];
       
-      if (studentLevel !== selectedVenue.level) {
+      // Check if there's any active booking at the same level
+      const hasActiveBookingAtLevel = activeBookings.some(booking => {
+        return booking.level === selectedVenue.level && 
+               booking.status !== 'completed' && 
+               booking.status !== 'cancelled';
+      });
+      
+      if (hasActiveBookingAtLevel) {
         Alert.alert(
           'Booking Failed',
-          `You can only book venues for your current level (Level ${studentLevel})`
+          `You already have an active booking for Level ${selectedVenue.level}. Complete or cancel it before booking another venue at this level.`
         );
         return;
       }
-      
-      const response = await api.student.bookVenue(selectedVenue.id);
-      
-      setBookedVenues([...bookedVenues, selectedVenue.id]);
-      Alert.alert(
-        'Booking Successful',
-        `You have successfully booked ${selectedVenue.venue_name}`,
-        [{ text: 'OK', onPress: () => {
-          fetchVenues(level);
-          setIsModalVisible(false);
-        }}]
-      );
-    } catch (error) {
-      let errorMessage = 'Failed to book venue';
-      if (error.response?.status === 409) {
-        errorMessage = 'You have already booked this venue';
-      } else if (error.response?.status === 403) {
-        errorMessage = 'You can only have one active booking at a time';
-      }
-      Alert.alert('Booking Failed', errorMessage);
-    } finally {
-      setLoading(false);
+    } catch (bookingCheckError) {
+      console.log('Could not check existing bookings, proceeding with booking attempt');
+      // Continue with booking if we can't check existing bookings
     }
-  };
+    
+    const response = await api.student.bookVenue(selectedVenue.id);
+    
+    setBookedVenues([...bookedVenues, selectedVenue.id]);
+    Alert.alert(
+      'Booking Successful',
+      `You have successfully booked ${selectedVenue.venue_name}`,
+      [{ text: 'OK', onPress: () => {
+        fetchVenues(level);
+        setIsModalVisible(false);
+      }}]
+    );
+  } catch (error) {
+    let errorMessage = 'Failed to book venue';
+    if (error.response?.status === 409) {
+      errorMessage = 'You have already booked this venue';
+    } else if (error.response?.status === 403) {
+      errorMessage = 'You can only have one active booking at a time for this level';
+    } else if (error.response?.status === 410) {
+      errorMessage = 'This session has expired and cannot be booked';
+    }
+    Alert.alert('Booking Failed', errorMessage);
+  } finally {
+    setLoading(false);
+  }
+};
 
   const handleCancelBooking = async () => {
     if (cancelText.toLowerCase() !== 'cancel') {
@@ -348,149 +288,145 @@ const fetchVenues = async (lvl) => {
     return '#EF4444';
   };
 
-const renderVenueItem = ({ item }) => (
-  <TouchableOpacity 
-    style={[
-      styles.venueCard, 
-      { 
-        borderLeftColor: getVenueAccentColor(item.id),
-        opacity: item.is_expired ? 0.7 : 1
-      }
-    ]}
-    onPress={() => !item.is_expired && openVenueDetails(item)}
-    disabled={loading || item.is_expired}
-    activeOpacity={0.7}
-  >
-    <ImageBackground
-      source={getVenueBackgroundImage(item.id)}
-      style={styles.venueCardGradient}
-      imageStyle={styles.venueCardBackgroundImage}
+  const renderVenueItem = ({ item }) => (
+    <TouchableOpacity 
+      style={[
+        styles.venueCard, 
+        { 
+          borderLeftColor: getVenueAccentColor(item.id),
+          opacity: item.is_expired ? 0.7 : 1
+        }
+      ]}
+      onPress={() => openVenueDetails(item)}
+      disabled={loading}
+      activeOpacity={0.7}
     >
-      <LinearGradient
-        colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.6)']}
-        start={{x: 0, y: 0}}
-        end={{x: 0, y: 1}}
-        style={styles.venueCardOverlay}
+      <ImageBackground
+        source={getVenueBackgroundImage(item.id)}
+        style={styles.venueCardGradient}
+        imageStyle={styles.venueCardBackgroundImage}
       >
-        {renderPatternOverlay(item.id)}
-        
-        {/* Expired Session Banner */}
-        {item.is_expired && (
-          <View style={styles.expiredBanner}>
-            <Icon name="schedule" size={14} color="#fff" />
-            <Text style={styles.expiredBannerText}>Session Expired</Text>
-          </View>
-        )}
-        
-        <View style={styles.cardContent}>
-          <View style={styles.cardHeader}>
-            <View style={styles.venueNameContainer}>
-              <View style={[styles.venueIconContainer, { 
-                backgroundColor: item.is_expired ? '#6B7280' : getVenueAccentColor(item.id) + '40' 
-              }]}>
-                <Icon 
-                  name="place" 
-                  size={18} 
-                  color={item.is_expired ? '#9CA3AF' : getVenueAccentColor(item.id)} 
-                />
-              </View>
-              <Text style={[
-                styles.venueName,
-                item.is_expired && styles.expiredText
-              ]}>
-                {item.venue_name}
-              </Text>
+        <LinearGradient
+          colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0.6)']}
+          start={{x: 0, y: 0}}
+          end={{x: 0, y: 1}}
+          style={styles.venueCardOverlay}
+        >
+          {/* Expired Session Banner */}
+          {item.is_expired && (
+            <View style={styles.expiredBanner}>
+              <Icon name="schedule" size={14} color="#fff" />
+              <Text style={styles.expiredBannerText}>Session Expired</Text>
             </View>
-            {bookedVenues.includes(item.id) && !item.is_expired && (
-              <View style={styles.bookedBadge}>
-                <Icon name="check-circle" size={14} color="#10B981" />
-                <Text style={styles.bookedBadgeText}>Booked</Text>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.cardBody}>
-            <View style={styles.infoRow}>
-              <View style={styles.infoItem}>
-                <Icon name="schedule" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
-                <Text style={[
-                  styles.infoLabel,
-                  item.is_expired && styles.expiredText
-                ]}>Timing</Text>
-                <Text style={[
-                  styles.infoValue,
-                  item.is_expired && styles.expiredText
-                ]}>{item.session_timing || 'Not specified'}</Text>
-              </View>
-              
-              <View style={styles.infoItem}>
-                <Icon name="group" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
-                <Text style={[
-                  styles.infoLabel,
-                  item.is_expired && styles.expiredText
-                ]}>Capacity</Text>
-                <Text style={[
-                  styles.infoValue,
-                  item.is_expired && styles.expiredText
-                ]}>{item.capacity}</Text>
-              </View>
-            </View>
-
-            {!item.is_expired && (
-              <View style={styles.availabilitySection}>
-                <View style={styles.availabilityHeader}>
-                  <Text style={styles.availabilityLabel}>Available Spots</Text>
-                  <Text style={[styles.availabilityNumber, { 
-                    color: getAvailabilityColor(item.remaining, item.capacity) 
-                  }]}>
-                    {item.remaining}
-                  </Text>
+          )}
+          
+          <View style={styles.cardContent}>
+            <View style={styles.cardHeader}>
+              <View style={styles.venueNameContainer}>
+                <View style={[styles.venueIconContainer, { 
+                  backgroundColor: item.is_expired ? '#6B7280' : getVenueAccentColor(item.id) + '40' 
+                }]}>
+                  <Icon 
+                    name="place" 
+                    size={18} 
+                    color={item.is_expired ? '#9CA3AF' : getVenueAccentColor(item.id)} 
+                  />
                 </View>
-                <View style={styles.progressBarContainer}>
-                  <View style={styles.progressBar}>
-                    <View 
-                      style={[
-                        styles.progressFill,
-                        { 
-                          width: `${(item.remaining / item.capacity) * 100}%`,
-                          backgroundColor: getAvailabilityColor(item.remaining, item.capacity)
-                        }
-                      ]} 
-                    />
+                <Text style={[
+                  styles.venueName,
+                  item.is_expired && styles.expiredText
+                ]}>
+                  {item.venue_name}
+                </Text>
+              </View>
+              {bookedVenues.includes(item.id) && !item.is_expired && (
+                <View style={styles.bookedBadge}>
+                  <Icon name="check-circle" size={14} color="#10B981" />
+                  <Text style={styles.bookedBadgeText}>Booked</Text>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.cardBody}>
+              <View style={styles.infoRow}>
+                <View style={styles.infoItem}>
+                  <Icon name="schedule" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
+                  <Text style={[
+                    styles.infoLabel,
+                    item.is_expired && styles.expiredText
+                  ]}>Timing</Text>
+                  <Text style={[
+                    styles.infoValue,
+                    item.is_expired && styles.expiredText
+                  ]}>{item.session_timing || 'Not specified'}</Text>
+                </View>
+                
+                <View style={styles.infoItem}>
+                  <Icon name="group" size={16} color={item.is_expired ? "#6B7280" : "#CBD5E1"} />
+                  <Text style={[
+                    styles.infoLabel,
+                    item.is_expired && styles.expiredText
+                  ]}>Capacity</Text>
+                  <Text style={[
+                    styles.infoValue,
+                    item.is_expired && styles.expiredText
+                  ]}>{item.capacity}</Text>
+                </View>
+              </View>
+
+              {!item.is_expired && (
+                <View style={styles.availabilitySection}>
+                  <View style={styles.availabilityHeader}>
+                    <Text style={styles.availabilityLabel}>Available Spots</Text>
+                    <Text style={[styles.availabilityNumber, { 
+                      color: getAvailabilityColor(item.remaining, item.capacity) 
+                    }]}>
+                      {item.remaining}
+                    </Text>
                   </View>
-                  <Text style={styles.progressText}>
-                    {Math.round((item.remaining / item.capacity) * 100)}%
-                  </Text>
+                  <View style={styles.progressBarContainer}>
+                    <View style={styles.progressBar}>
+                      <View 
+                        style={[
+                          styles.progressFill,
+                          { 
+                            width: `${(item.remaining / item.capacity) * 100}%`,
+                            backgroundColor: getAvailabilityColor(item.remaining, item.capacity)
+                          }
+                        ]} 
+                      />
+                    </View>
+                    <Text style={styles.progressText}>
+                      {Math.round((item.remaining / item.capacity) * 100)}%
+                    </Text>
+                  </View>
                 </View>
-              </View>
-            )}
-          </View>
-
-          <View style={styles.cardFooter}>
-            <View style={styles.statusIndicator}>
-              <View style={[
-                styles.statusDot, 
-                { 
-                  backgroundColor: item.is_expired ? '#6B7280' : 
-                    (item.remaining > 0 ? '#10B981' : '#EF4444') 
-                }
-              ]} />
-              <Text style={[
-                styles.statusText,
-                item.is_expired && styles.expiredText
-              ]}>
-                {item.is_expired ? 'Expired' : (item.remaining > 0 ? 'Available' : 'Full')}
-              </Text>
+              )}
             </View>
-            {!item.is_expired && (
+
+            <View style={styles.cardFooter}>
+              <View style={styles.statusIndicator}>
+                <View style={[
+                  styles.statusDot, 
+                  { 
+                    backgroundColor: item.is_expired ? '#6B7280' : 
+                      (item.remaining > 0 ? '#10B981' : '#EF4444') 
+                  }
+                ]} />
+                <Text style={[
+                  styles.statusText,
+                  item.is_expired && styles.expiredText
+                ]}>
+                  {item.is_expired ? 'Expired' : (item.remaining > 0 ? 'Available' : 'Full')}
+                </Text>
+              </View>
               <Icon name="keyboard-arrow-right" size={20} color="#CBD5E1" />
-            )}
+            </View>
           </View>
-        </View>
-      </LinearGradient>
-    </ImageBackground>
-  </TouchableOpacity>
-);
+        </LinearGradient>
+      </ImageBackground>
+    </TouchableOpacity>
+  );
 
   return (
     <View style={styles.container}>
@@ -499,34 +435,35 @@ const renderVenueItem = ({ item }) => (
           <Text style={styles.title}>Session Booking</Text>
           <Text style={styles.subtitle}>Find and book your discussion sessions</Text>
         </View>
-<StoryCircles/>
+        <StoryCircles/>
+
         <View style={styles.levelSelector}>
-  <ScrollView 
-    horizontal 
-    showsHorizontalScrollIndicator={false}
-    contentContainerStyle={styles.levelScrollContent}
-  >
-    {[1, 2, 3, 4, 5].map((lvl) => (
-      <TouchableOpacity
-        key={lvl}
-        style={[
-          styles.levelButton,
-          level === lvl && styles.levelButtonActive
-        ]}
-        onPress={() => handleLevelChange(lvl)}
-        disabled={loading}
-        activeOpacity={0.7}
-      >
-        <Text style={[
-          styles.levelButtonText,
-          level === lvl && styles.levelButtonTextActive
-        ]}>
-          Level {lvl}
-        </Text>
-      </TouchableOpacity>
-    ))}
-  </ScrollView>
-</View>
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.levelScrollContent}
+          >
+            {[1, 2, 3, 4, 5].map((lvl) => (
+              <TouchableOpacity
+                key={lvl}
+                style={[
+                  styles.levelButton,
+                  level === lvl && styles.levelButtonActive
+                ]}
+                onPress={() => handleLevelChange(lvl)}
+                disabled={loading}
+                activeOpacity={0.7}
+              >
+                <Text style={[
+                  styles.levelButtonText,
+                  level === lvl && styles.levelButtonTextActive
+                ]}>
+                  Level {lvl}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
 
         {loading ? (
           <View style={styles.loadingContainer}>
@@ -633,15 +570,17 @@ const renderVenueItem = ({ item }) => (
                       </Text>
                     </View>
                   </View>
-                 {selectedVenue && selectedVenue.is_expired && (
-  <View style={styles.expiredSessionBanner}>
-    <Icon name="error-outline" size={20} color="#DC2626" />
-    <Text style={styles.expiredSessionText}>
-      This session has expired and cannot be booked
-    </Text>
-  </View>
-)}
-                  {isBooked ? (
+                  
+                  {selectedVenue.is_expired && (
+                    <View style={styles.expiredSessionBanner}>
+                      <Icon name="error-outline" size={20} color="#DC2626" />
+                      <Text style={styles.expiredSessionText}>
+                        This session has expired and cannot be booked
+                      </Text>
+                    </View>
+                  )}
+                  
+                  {!selectedVenue.is_expired && isBooked ? (
                     <View style={styles.modalBookedSection}>
                       <View style={styles.modalBookedStatus}>
                         <Icon name="check-circle" size={20} color="#10B981" />
@@ -681,33 +620,31 @@ const renderVenueItem = ({ item }) => (
                       </TouchableOpacity>
                     </View>
                   ) : (
-
-                    
-<TouchableOpacity
-  style={[
-    styles.modalActionButton,
-    styles.modalBookButton,
-    (selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked) && 
-    styles.modalActionButtonDisabled
-  ]}
-  onPress={handleBookVenue}
-  disabled={loading || selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked}
->
-  <Icon 
-    name={
-      selectedVenue.is_expired ? "block" : 
-      selectedVenue.remaining <= 0 ? "block" : 
-      isBooked ? "check-circle" : "event-available"
-    } 
-    size={18} 
-    color="#fff" 
-  />
-  <Text style={styles.modalActionButtonText}>
-    {selectedVenue.is_expired ? 'Session Expired' : 
-     selectedVenue.remaining <= 0 ? 'Fully Booked' : 
-     isBooked ? 'Already Booked' : 'Book Session'}
-  </Text>
-</TouchableOpacity>
+ <TouchableOpacity
+    style={[
+      styles.modalActionButton,
+      styles.modalBookButton,
+      (selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked) && 
+      styles.modalActionButtonDisabled
+    ]}
+    onPress={handleBookVenue}
+    disabled={loading || selectedVenue.remaining <= 0 || selectedVenue.is_expired || isBooked}
+  >
+    <Icon 
+      name={
+        selectedVenue.is_expired ? "block" : 
+        selectedVenue.remaining <= 0 ? "block" : 
+        isBooked ? "check-circle" : "event-available"
+      } 
+      size={18} 
+      color="#fff" 
+    />
+    <Text style={styles.modalActionButtonText}>
+      {selectedVenue.is_expired ? 'Session Expired' : 
+       selectedVenue.remaining <= 0 ? 'Fully Booked' : 
+       isBooked ? 'Already Booked' : 'Book Session'}
+    </Text>
+  </TouchableOpacity>
                   )}
                 </View>
               </>
@@ -718,7 +655,6 @@ const renderVenueItem = ({ item }) => (
     </View>
   );
 }
-
 
 const styles = StyleSheet.create({
   container: {
@@ -1181,5 +1117,24 @@ expiredSessionText: {
   color: '#DC2626',
   marginLeft: 8,
   fontWeight: '500',
+},
+expiredBanner: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  backgroundColor: 'rgba(220, 38, 38, 0.2)',
+  paddingHorizontal: 8,
+  paddingVertical: 4,
+  borderRadius: 6,
+  marginBottom: 12,
+  alignSelf: 'flex-start',
+},
+expiredBannerText: {
+  color: '#FCA5A5',
+  fontSize: 12,
+  fontWeight: '600',
+  marginLeft: 4,
+},
+expiredText: {
+  color: '#9CA3AF',
 },
 });

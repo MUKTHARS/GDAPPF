@@ -39,6 +39,9 @@ func InitDB(db *sql.DB) error {
             qr_secret VARCHAR(255) NOT NULL,
             is_active BOOLEAN DEFAULT TRUE,
             session_timing VARCHAR(50) NOT NULL,
+            available_days VARCHAR(50),
+            start_time TIME,
+            end_time TIME,
             table_details VARCHAR(50) NOT NULL,
             created_by VARCHAR(36),
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -110,6 +113,20 @@ func InitDB(db *sql.DB) error {
             FOREIGN KEY (session_id) REFERENCES gd_sessions(id) ON DELETE CASCADE,
             FOREIGN KEY (student_id) REFERENCES student_users(id) ON DELETE CASCADE
         )`,
+
+`CREATE TABLE IF NOT EXISTS student_promotions (
+    id VARCHAR(36) PRIMARY KEY,
+    student_id VARCHAR(36) NOT NULL,
+    session_id VARCHAR(36) NOT NULL,
+    old_level INT NOT NULL,
+    new_level INT NOT NULL,
+    rankings INT NOT NULL,
+    promoted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_promotion (student_id, session_id),
+    FOREIGN KEY (student_id) REFERENCES student_users(id),
+    FOREIGN KEY (session_id) REFERENCES gd_sessions(id)
+)`,
+
 
         // Survey tables
         `CREATE TABLE IF NOT EXISTS survey_responses (
@@ -372,18 +389,7 @@ WHERE id = NEW.id`,
   FOREIGN KEY (student_id) REFERENCES student_users(id),
   UNIQUE KEY (session_id, student_id, question_id)
 );`,
-`CREATE TABLE IF NOT EXISTS student_promotions (
-    id VARCHAR(36) PRIMARY KEY,
-    student_id VARCHAR(36) NOT NULL,
-    session_id VARCHAR(36) NOT NULL,
-    old_level INT NOT NULL,
-    new_level INT NOT NULL,
-    rank INT NOT NULL,
-    promoted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (student_id) REFERENCES student_users(id) ON DELETE CASCADE,
-    FOREIGN KEY (session_id) REFERENCES gd_sessions(id) ON DELETE CASCADE,
-    UNIQUE KEY unique_student_session (student_id, session_id)
-);`,
+
 `CREATE TABLE IF NOT EXISTS survey_completion (
     session_id VARCHAR(36) NOT NULL,
     student_id VARCHAR(36) NOT NULL,
@@ -437,13 +443,6 @@ WHERE id = NEW.id`,
 ('student1', 'student1@example.com', '$2a$10$xJwL5v5Jz5TZfN5D5M7zOeJz5TZfN5D5M7zOeJz5TZfN5D5M7zOe', 'John Doe', 'CS', 3, TRUE),
 ('student2', 'student2@example.com', '$2a$10$xJwL5v5Jz5TZfN5D5M7zOeJz5TZfN5D5M7zOeJz5TZfN5D5M7zOe', 'Jane Smith', 'ECE', 2, TRUE)
 `,
-
-// Venues
-        `INSERT IGNORE INTO venues (id, name, capacity, qr_secret, created_by) VALUES 
-        ('venue1', 'Table 1-A', 10, 'venue1_secret123', 'admin1'),
-        ('venue2', 'Room 3B', 15, 'venue2_secret456', 'admin1')`,
-
-
     
     }
 

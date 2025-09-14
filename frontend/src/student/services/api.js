@@ -4,21 +4,31 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import auth from './auth';
 const api = axios.create({
   baseURL: Platform.OS === 'android' 
-      ? 'https://learnathon.bitsathy.ac.in/api/gd' 
-    : 'https://learnathon.bitsathy.ac.in/api/gd',
+      ? 'http://10.0.2.2:8080/api/gd' 
+    : 'http://10.0.2.2:8080/api/gd',
 });
+
+
+const getToken = async () => {
+  try {
+    const token = await AsyncStorage.getItem('token');
+    return token ? token.replace(/['"]+/g, '').trim() : null;
+  } catch (error) {
+    console.error('Token error:', error);
+    return null;
+  }
+};
 
 api.interceptors.request.use(async (config) => {
   try {
-    const token = await AsyncStorage.getItem('token');
+    const token = await getToken(); 
     console.log('Using token:', token ? 'yes' : 'no');
     if (token) {
-      const cleanToken = token.replace(/['"]+/g, '').trim();
-      config.headers.Authorization = `Bearer ${cleanToken}`;
+      config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
   } catch (error) {
-    console.error('Token error:', error);
+    console.error('Request error:', error);
     return config;
   }
 }, error => {
@@ -421,7 +431,7 @@ submitFeedback: (sessionId, rating, comments) => {
       // Use a small timeout to ensure the response is processed first
       setTimeout(() => {
         // Navigate to home screen
-        navigation.navigate('SessionBooking'); // Or whatever your home screen route is called
+        navigation.navigate('SessionBooking');
       }, 100);
     }
     return response;
@@ -449,12 +459,43 @@ getFeedback: (sessionId) => api.get('/student/feedback/get', {
     ]
 }),
   bookVenue: (venueId) => api.post('/student/sessions/book', { venue_id: venueId }),
- checkBooking: (venueId) => api.get('/student/session/check', { 
-        params: { venue_id: venueId },
-        validateStatus: function (status) {
-            return status < 500; // Accept all status codes except server errors
+checkBooking: (venueId) => api.get('/student/session/check', { 
+  params: { venue_id: venueId },
+  validateStatus: function (status) {
+    return status < 500; // Accept all status codes except server errors
+  },
+  transformResponse: [
+    function (data) {
+      try {
+        // Handle empty responses or invalid data
+        if (!data) {
+          return { is_booked: false };
         }
-    }),
+        
+        // Handle string responses
+        if (typeof data === 'string') {
+          try {
+            const parsed = JSON.parse(data);
+            return { is_booked: parsed.is_booked === true };
+          } catch (e) {
+            return { is_booked: false };
+          }
+        }
+        
+        // Handle object responses
+        return { 
+          is_booked: data.is_booked === true 
+        };
+      } catch (e) {
+        console.error('Booking check parsing error:', e);
+        return { is_booked: false };
+      }
+    }
+  ]
+}).catch(error => {
+  console.error('Booking check API error:', error);
+  return { data: { is_booked: false } };
+}),
   cancelBooking: (venueId) => api.delete('/student/session/cancel', { data: { venue_id: venueId } }),
    updateSessionStatus: (sessionId, status) => api.put('/student/session/status', { sessionId, status }),
    startSurveyTimer: (sessionId) => api.post('/student/survey/start', { session_id: sessionId }),
@@ -632,6 +673,5 @@ updateReadyStatus: (sessionId, isReady) => api.post('/student/session/ready', {
   }),
   };
 
-  
 
 export default api;
